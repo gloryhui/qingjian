@@ -93,6 +93,8 @@ pub struct Dictionary {
 
 impl Dictionary {
     pub fn parse(source: &str) -> Result<Self, DictionaryError> {
+        // `trim` 不会移除 U+FEFF，文件头 BOM 否则会跟着第一个词上屏。
+        let source = source.strip_prefix('\u{feff}').unwrap_or(source);
         let mut texts = String::new();
         let mut keys = String::new();
         let mut rows: Vec<Row> = Vec::new();

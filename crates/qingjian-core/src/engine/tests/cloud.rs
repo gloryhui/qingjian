@@ -386,6 +386,66 @@ fn question_key_answers_code_points_locally_and_keeps_question_mark_alias() {
 }
 
 #[test]
+fn local_uuid_questions_and_generated_expressions_do_not_reach_the_cloud() {
+    let submitted = std::rc::Rc::new(std::cell::RefCell::new(Vec::new()));
+    let mut engine = engine().with_predictor(Box::new(EchoPredictor {
+        submitted: submitted.clone(),
+        replies: vec![Prediction {
+            sequence: 1,
+            words: vec![cloud("森", &["sen"])],
+            sentence: None,
+        }],
+        sentence: false,
+    }));
+
+    engine.set_input("usangemu");
+    assert_eq!(engine.request_prediction(None, &[]), Some(1));
+    assert_eq!(submitted.borrow().len(), 1);
+
+    // 本地 UUID 让上一问的序号作废，旧答案回来也不能显示
+    engine.set_input("uuid");
+    assert!(engine.question_mode());
+    let query = engine.query().unwrap();
+    assert_eq!(query.candidates.items.len(), 4);
+    assert!(
+        engine
+            .request_prediction(None, &query.candidates.items)
+            .is_none()
+    );
+    assert_eq!(engine.poll_prediction(), None);
+
+    for input in ["vuuid", "vts"] {
+        engine.set_input(input);
+        let query = engine.query().unwrap();
+        assert!(
+            engine
+                .request_prediction(None, &query.candidates.items)
+                .is_none(),
+            "{input}"
+        );
+    }
+    assert_eq!(submitted.borrow().len(), 1);
+
+    // 双拼大写问字键的 UUID 也按大小写无关关键字在本地处理
+    let submitted = std::rc::Rc::new(std::cell::RefCell::new(Vec::new()));
+    let mut shifted = xiaohe().with_predictor(Box::new(EchoPredictor {
+        submitted: submitted.clone(),
+        replies: Vec::new(),
+        sentence: false,
+    }));
+    shifted.set_input("UUID");
+    assert!(shifted.question_mode());
+    let query = shifted.query().unwrap();
+    assert_eq!(query.candidates.items.len(), 4);
+    assert!(
+        shifted
+            .request_prediction(None, &query.candidates.items)
+            .is_none()
+    );
+    assert!(submitted.borrow().is_empty());
+}
+
+#[test]
 fn committing_a_cloud_word_learns_it_and_it_ranks_first_next_time() {
     let mut engine = engine().with_learner(Box::new(WordLearner::default()));
     engine.set_input("zt");

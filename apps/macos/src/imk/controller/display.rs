@@ -1,5 +1,6 @@
 //! 查询与呈现：刷新候选、画候选窗、整句补全、翻页与高亮。
 
+use super::marked_text::{HIDDEN_MARKED_TEXT, MarkedTextAction, marked_text_action};
 use super::{QingjianInputController, RESCORE_LOOKBACK};
 use crate::candidates::Preedit;
 use crate::host;
@@ -27,7 +28,7 @@ impl QingjianInputController {
         } else {
             None
         };
-        let Some((marked, cursor, inline)) = host::with(|h| {
+        let Some((marked, cursor, inline, active_chinese)) = host::with(|h| {
             if let Some(before) = before {
                 h.engine.set_rescoring_context(before);
             }
@@ -50,15 +51,15 @@ impl QingjianInputController {
                 .unwrap_or_default();
             h.reset_session(preedit, candidates);
             h.schedule_rescoring();
-            (marked, cursor, h.preedit_mode.inline())
+            let active_chinese = h.engine.is_composing() && !h.mode.english();
+            (marked, cursor, h.preedit_mode.inline(), active_chinese)
         }) else {
             return;
         };
-        // 配置成只在候选窗口显示拼音时，应用里不放 marked text（光标位置仍按插入点取）
-        if inline {
-            client.set_marked_text(&marked, cursor);
-        } else {
-            client.set_marked_text("", 0);
+        match marked_text_action(&marked, cursor, inline, active_chinese) {
+            MarkedTextAction::Set(text, cursor) => client.set_marked_text(text, cursor),
+            MarkedTextAction::Hidden => client.set_marked_text(HIDDEN_MARKED_TEXT, 0),
+            MarkedTextAction::Clear => client.set_marked_text("", 0),
         }
         // 先发联想再画：发出去就留好云端槽位，画出来的第一帧本地候选就已经在最终位置
         if !marked.is_empty() {
@@ -183,6 +184,7 @@ impl QingjianInputController {
         host::with(|h| {
             if h.engine.application() != app.as_deref() {
                 h.engine.set_application(app);
+                h.window.forget_anchor();
             }
         });
     }

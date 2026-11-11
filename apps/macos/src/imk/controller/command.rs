@@ -47,6 +47,7 @@ impl QingjianInputController {
             return selector == sel!(insertNewline:);
         } else if selector == sel!(insertNewline:) {
             self.commit_raw(client);
+            client.set_marked_text("", 0);
         } else if selector == sel!(cancelOperation:) || selector == sel!(complete:) {
             // TextEdit 等应用把 Esc 绑成 complete:（自动补全），也当作取消。矩阵展开着时第一下 Esc 只收回单行
             if host::with(|h| h.session.collapse()).unwrap_or(false) {
@@ -56,7 +57,9 @@ impl QingjianInputController {
             host::with(|h| {
                 h.engine.clear();
                 h.cancel_prediction();
+                h.window.forget_anchor();
             });
+            client.set_marked_text("", 0);
             self.refresh(client);
         } else if selector == sel!(insertTab:) {
             // 英文模式 Tab 选中高亮的词；中文模式有整句补全时接受它，否则翻页

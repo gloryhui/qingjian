@@ -215,3 +215,51 @@ fn shuangpin_raw_commit_does_not_learn_decodable_keys_as_english() {
     engine.set_input("gist");
     assert!(looks_like_english_word_in(&engine));
 }
+
+/// 模糊音命中时，末音节要吃掉由它覆盖的全部双拼按键。
+#[test]
+fn fuzzy_final_syllable_consumes_all_keys() {
+    let dictionary = Dictionary::parse("出勤\tchu qin\t1000\n").unwrap();
+    let mut engine = Engine::new(dictionary);
+    engine.set_shuangpin(Some(Scheme::Xiaohe));
+    engine.set_fuzzy(FuzzyRules {
+        c_ch: true,
+        in_ing: true,
+        ..FuzzyRules::default()
+    });
+    engine.set_input("cuqk");
+    let chuqin = engine
+        .query()
+        .unwrap()
+        .candidates
+        .items
+        .into_iter()
+        .find(|c| c.text == "出勤")
+        .unwrap();
+    // cuqk 解成 cuqing，qing 与 qin 的模糊命中覆盖两个双拼键。
+    assert_eq!(engine.commit(&chuqin), "出勤");
+    assert!(
+        engine.composition().is_empty(),
+        "残留 composition：{:?}",
+        engine.composition().text()
+    );
+}
+
+#[test]
+fn pending_key_that_spells_a_whole_word_keeps_english_out_of_first() {
+    // 小鹤：`veg` = zhe g…，词库里已有覆盖全部音节的整词。
+    let word_of = |dict: &str| {
+        let mut engine = Engine::new(Dictionary::parse(dict).unwrap())
+            .with_english(WordList::parse("veg\tveg\t500\n").unwrap());
+        engine.set_shuangpin(Some(Scheme::Xiaohe));
+        engine.set_input("veg");
+        texts_of(&engine)
+    };
+    let whole = word_of("这个\tzhe ge\t9000\n");
+    assert_eq!(whole[0], "这个", "{whole:?}");
+    assert!(whole.iter().any(|text| text == "veg"), "{whole:?}");
+
+    // 只有单字、没有整词覆盖全部音节时，那串仍更像英文。
+    let single = word_of("遮\tzhe\t9000\n歌\tge\t8000\n");
+    assert_eq!(single[0], "veg", "{single:?}");
+}

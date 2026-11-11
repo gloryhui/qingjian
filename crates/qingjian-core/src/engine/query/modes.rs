@@ -10,7 +10,12 @@ impl Engine {
     /// 表达式模式（`v` 开头）：不解析拼音，候选是算式结果 / 中文数字，再加上整段是英文词的情况（`very`）。
     /// preedit 原样显示输入。
     pub(super) fn query_expression(&self, scope: &str, rest: String, start: Instant) -> Query {
-        let mut items = shortcut::candidates(scope, self.modes().expression, &jiff::Zoned::now());
+        let body = scope.strip_prefix(self.modes().expression).unwrap_or(scope);
+        let mut items = if shortcut::is_generated_keyword(body) {
+            self.generated_candidates(body)
+        } else {
+            shortcut::candidates(scope, self.modes().expression, &jiff::Zoned::now())
+        };
         if let Some(word) = self.english.as_ref().and_then(|english| english.get(scope)) {
             items.push(Candidate {
                 text: word.to_owned(),
@@ -136,6 +141,21 @@ impl Engine {
                 },
                 typed.clone(),
             ),
+            None if typed.eq_ignore_ascii_case(shortcut::UUID_KEYWORD) => {
+                let mut items = Vec::new();
+                if let Some(word) = self.english.as_ref().and_then(|english| english.get(scope)) {
+                    items.push(Candidate {
+                        text: word.to_owned(),
+                        kind: CandidateKind::English,
+                        syllables: Vec::new(),
+                        reading: None,
+                        translation: None,
+                        aux_code: None,
+                    });
+                }
+                items.extend(self.generated_candidates(shortcut::UUID_KEYWORD));
+                (CandidateList { items }, typed.clone())
+            }
             None => (
                 CandidateList::default(),
                 format!("{prefix}{}", self.marked_rest(&typed[prefix_len..])),

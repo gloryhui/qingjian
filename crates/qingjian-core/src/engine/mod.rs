@@ -11,6 +11,7 @@ mod composing;
 mod correcting;
 mod decoded;
 mod extras;
+mod generated;
 mod gloss;
 mod input_log;
 mod learning;
@@ -62,7 +63,9 @@ pub use vocabulary::{
     FRESH_UNTIL, LevelCount, NoVocabularyTracker, VocabularySummary, VocabularyTracker,
 };
 
-use crate::candidate::{Candidate, CandidateKind, Language};
+use crate::candidate::Language;
+#[cfg(test)]
+use crate::candidate::{Candidate, CandidateKind};
 use crate::composition::Composition;
 use crate::correction::{self, Correction, TypoCosts};
 use crate::emoji::EmojiTable;
@@ -73,7 +76,6 @@ use crate::punctuation::Punctuation;
 use crate::sentence::{
     self, Interpolation, LanguageModel, NoLanguageModel, Personal, SentenceScorer,
 };
-use crate::shortcut;
 use crate::shuangpin::Scheme;
 
 use commit::CommitChain;
@@ -218,6 +220,9 @@ pub struct Engine {
     /// 上一次查询的摘要，上屏时写进输入日志。
     last_query: std::cell::RefCell<Option<query::QuerySnapshot>>,
 
+    /// 这段组句生成过的 UUID / 时间戳；随 EngineSession 一起交换，编辑或清空时失效。
+    generated_forms: generated::GeneratedForms,
+
     /// 上一次算过的拼写纠正：(作用域, 结果)。query 算一次，commit / take_raw 复用，别再跑一遍变体枚举。
     correction_cache: std::cell::RefCell<Option<(String, Option<Correction>)>>,
 
@@ -327,6 +332,9 @@ const MIN_ENGLISH_WORD_LETTERS: usize = 2;
 
 /// 英文模式一次最多给几条候选：两页足够，再往后没人翻。
 const ENGLISH_MODE_CANDIDATES: usize = 18;
+
+/// 快捷写法只有前三条紧跟首个本地候选，其余垫到候选末尾，避免挤掉第一页的中文词。
+const INLINE_SHORTCUTS: usize = 3;
 
 /// 英文补全至少要几个字母：太短的前缀谁都像。
 const MIN_COMPLETION_LETTERS: usize = 3;
@@ -449,6 +457,7 @@ impl Engine {
             gloss_filler: Box::new(NoGlossFiller),
             displayed: Vec::new(),
             last_query: std::cell::RefCell::new(None),
+            generated_forms: generated::GeneratedForms::default(),
             recording: Vec::new(),
             history: InputHistory::default(),
             prediction_sequence: 0,

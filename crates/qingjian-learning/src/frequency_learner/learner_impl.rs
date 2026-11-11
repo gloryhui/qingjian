@@ -146,6 +146,7 @@ impl Learner for FrequencyLearner {
             .english
             .entry(word.to_ascii_lowercase())
             .or_insert_with(|| (word.to_owned(), Decay::from_parts(0, now)));
+        word.clone_into(&mut entry.0);
         entry.1.record(1, now);
         let count = entry.1.count;
         self.english_dirty = true;

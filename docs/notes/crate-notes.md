@@ -8,6 +8,7 @@ CLAUDE.md 只保留目录地图与规则，每个 crate / app / tool 的实现�
 词库（TSV 解析或 `.qj` mmap），键按字节序排好，查询逐音节位置二分收窄（简拼位置按音节块跳扫），
 `lookup_pattern`（≥ 模式长度）与 `lookup_exact`（正好等长）同一套实现。词库键以 `v` 表示 ü，
 TSV 解析、查询与生成工具把 `lue` / `nue` 统一成 `lve` / `nve`。
+TSV 解析与 TSV / Rime 导入识别先去掉文件开头的 UTF-8 BOM，不改变中间位置的字符。
 旧 `.qj` 含这些键时，加载器建立规范化的内存词库。新 `.qj` 继续使用 mmap。
 辅码码表（`aux_code_table/`，`AuxCodeTable` = `Kind::AuxCodeTable` 的 `.qj`）是另一套存储：`TEXT` 词 arena + `CODE` 码 arena +
 `ENTR` 条目（12 字节，词字节序升序、同词相邻）+ `HASH` 词 → 条目区间起点（`qingjian_format::hash`）。查询只有
@@ -20,7 +21,20 @@ TSV 解析、查询与生成工具把 `lue` / `nue` 统一成 `lve` / `nve`。
 编码打全的词（`exact`）排在同前缀的更长编码词前面，这就是一级 / 二级简码的取法，不需要另做简码表。
 与词库的一处关键差别：码表没有 `.qj` 容器，只读 TSV。
 
+`WordList` 用连续文本缓冲和紧凑位置条目存放英文词表，原样词等于小写编码时共用文本。
+精确查询与前缀范围用二分，补全按词频降序、同频按编码字节序；同编码仍取源文件第一条。
+位置与长度转换先检查边界，超过 u32 文本空间或 u16 单字段长度返回带行号的解析错误。
+
 ## crates/qingjian-core
+
+候选上屏的按键对齐优先完整消耗整段模糊音变体，简拼回溯允许 `ch` 分别匹配两个音节的声母；
+失败状态按输入位置与剩余音节数缓存，避免重复回溯。保留选词边界的连续单引号消耗、双拼键数换算与最终确认学习事务。
+
+2026-11-11 的后续适配在现有 Query / 联合切分上接入双拼落单键整词保护、紧凑 EmojiTable、
+UUID / 时间戳与日期快捷候选，以及自定义短语时间变量，验证范围和上游来源见
+[剩余更新整合记录](upstream-remaining-integration-2026-11-11.md)。
+生成候选在同一组句中保持稳定；`Engine::expression_input` 供各壳区分算式字符与生成关键字后的数字选词。
+日期快捷前三种写法靠前，其余放在末尾；不改变默认关闭 emoji、两页词语或自定义短语固定位置的约定。
 
 整句候选不再由「parser 前 N 条切分」决定：`engine/query/joint.rs` 分三步。**廉价证据**（`cheap_evidence`）对**每条**有资格的切分各算一份——只用已经排好的词级候选 `items` 沿这条切分贪心找最长的可选词，零额外词库查询、不看 parser 名次，排序是覆盖率 → 平均词长 → 强度（覆盖率必须第一，否则局部一个长词会压过覆盖更完整的切分）。注意 `items` 只覆盖整段命中与从头开始的 prefix 命中，**不是完整词图**，中段词证据它看不到；拿到探针名额后整段窄搜索走真词格，那里看得见。**整段探针名额**（`select_probe_candidates`，上限 `JOINT_PROBE_LIMIT` = 4）按这份证据分配：先给每个采样签名（音节数 + 不完整音节数）一个代表，再按证据全局填满；采样签名只是采样、不是语义等价类，同签名的成员各自带证据竞争。拿到名额的切分跑一次整段窄搜索（单前驱、无路线串，复用同一张词格缓存）。最后 `plan_joint_segmentations` 按探针分挑出真正做多路径搜索的切分——探针最高分、parser 首选、**音节边界**不同的代表各占一个保底名额，落后最优探针超过 `JOINT_PROBE_SLACK` 就停。没有神经重排时探针结果直接当最终结果（`k = 1`），不再跑第二遍。用户用 `'` 分开的合法完整音节直接固定为该音节。`engine/query/joint.rs` 只在实际首选与读音一致时把切分放到 `Query.segmentations[0]`；已有完整词的词级个人选择和上下文排序保留。整句插到候选最前之前要过 `should_prefer_complete_word`：只要词级候选里有一条覆盖整段读音的完整词，整句就不抢位；唯一放行证据是**本输入串下明确选过这个完整结果**（`Learner::choice_weight`，整句上屏与 `finish_buffer` 都记这条）。`Conversion::personal_bonus` 是路径上逐词累加的（子词词频 / 个人 n-gram），不再放行——否则常选 `的`、`一个` 就能让 `的一个` 顶掉 `第一个`（[Issue #16 记录](issue-16-top1-guard.md)）。
 
@@ -68,7 +82,7 @@ TSV 解析、查询与生成工具把 `lue` / `nue` 统一成 `lve` / `nve`。
 `Engine::discard_input` / `EngineSession::discard_input` 用于隐私能力变化时无痕清理输入，包括透传缓冲、学习链和暂存词汇曝光；`set_private` 只切换写入开关，保留已输入的组句。
 
 macOS 分段选词使用 `Engine::select_candidate`：未选完的词连同原始 Composition、查询摘要与辅码放进 `engine/selection`，不提前提交或学习；`backspace` 优先撤销一段，尾部修改保留。`Query` 的 marked text、分段光标与 `raw_preedit` 包含暂存前缀。整段选完、原样确认、译词或云端整句确认才重放已有学习路径，取消直接丢弃暂存。
-macOS 配置把两页候选的上限（扣除第一页云端格数）传给 `Engine::set_word_candidate_limit`；Core 查询保持前部排序，超限仅保留单字中文或形码候选，英文模式不截断。Windows、Linux 未设置该上限，延续原有分页。
+macOS 配置把两页候选的上限（扣除第一页云端格数）传给 `Engine::set_word_candidate_limit`；Core 查询保持前部排序，超限的词库候选仅保留单字中文或形码，日期、时间等 `Shortcut` 尾项仍可翻到，英文模式不截断。Windows、Linux 未设置该上限，延续原有分页。
 `[shortcut] commit_translation` 缺省 `option+enter`，macOS 只在组句中匹配精确修饰键，并把主回车与数字键盘回车视为同键；高亮项的第一条译文通过 Core `commit_translation` 提交，没有译文不改变组句。原有 Tab 与数字译词键不变。
 
 ## crates/qingjian-translate
@@ -83,6 +97,7 @@ macOS 配置把两页候选的上限（扣除第一页云端格数）传给 `Eng
   个人敲错表（`user-typos.tsv`，接受过的 (敲的, 要的) 音节对，词图敲错边与整段纠错的代价按它打折）与个人 n-gram（`user-ngram.tsv`，Core `sentence::UserNgram`，
   二元 + 三元在线计数，整句转换与词级排序里与静态模型插值；Tab 接受的云端整句按 `sentence::segment_text` 切词后也记；
   连着选出的两个词记够次数自动造词进用户词，一段拼音分几次选完的合成词记两次也造）。
+- 个人英文词以小写编码去重，每次确认更新展示大小写，原有次数、最近使用日与衰减继续累计；落盘格式不变，私密输入仍由 Engine 阻止学习。
 - `InputLog`：输入日志（`input-log.jsonl`，每次上屏一行：敲的键、切分、看到的前几个候选、选了第几个、来源、纠错、撤销，
   Core `InputLogger` trait 的落盘实现，`[general] input_log` 缺省开，只写本机，给离线回归评测与个人模型用）。
 - `UsageStats`：输入统计（`usage.tsv`，按天记汉字 / 中文词 / 英文词 / 上屏次数，Core `UsageMeter` trait 的实现，Engine 每次上屏 `Usage::of_text` + 按来源定词数，
@@ -94,6 +109,8 @@ macOS 配置把两页候选的上限（扣除第一页云端格数）传给 `Eng
 
 ## crates/qingjian-predict
 
+- 联想、释义兜底与连接测试通过同一个聊天封装处理格式和可选参数兼容。仅在服务明确拒绝参数时逐级调整并缓存；
+  一次调用的超时覆盖全部兼容尝试，鉴权、余额、限流与网络错误不触发兼容降级。
 - `CloudPredictor`：`Predictor` trait 的网络实现（async-openai，OpenAI 兼容接口，默认 DeepSeek），后台线程防抖 / 缓存 / 超时，`submit` / `poll` 非阻塞。
   `PredictConfig` 是配置的 `[predict]` 分节。只在组句中联想，一次请求给云端词（容错校验后补进候选第一页末尾 `[predict] slots` 格，缺省 2，不预留不占位，
   前面的本地候选不挪；排布在 Core `CandidateLayout`）和整句补全（preedit 右侧，Tab）；上屏后不联想，本地历史不进请求。
@@ -167,6 +184,8 @@ Engine 侧在 `engine/rescoring/`：接了打分器就取多样化 Viterbi 路�
 设置页 `preferences/font_picker/` 是搜索框 + 列表）。设计与验收见 `docs/design/rendering.md`。
 
 macOS 候选面板默认在 `kCGPopUpMenuWindowLevel`（101）；Snipaste（`com.Snipaste`）截图标注时临时升到 103，高于截图覆盖层 102，其他应用仍用默认层级。换 Space 重建面板时保留当前层级。
+自定义界面字体与系统脚本文字字体共用轮廓过滤：逐个字面识别 `glyf` / `CFF ` / `CFF2`，
+混合 TTC 中不可绘制的字面也从 fontdb 移除，由后备字体承接；emoji 位图仍走独立加载路径。
 
 ## crates/qingjian-update
 
@@ -206,6 +225,7 @@ macOS 候选面板默认在 `kCGPopUpMenuWindowLevel`（101）；Snipaste（`com
 候选面板先 `orderFront(None)` 恢复显示，再 `orderFrontRegardless` 调整前后顺序；判断恢复成功需要同时满足 `isVisible` 与 `isOnActiveSpace`，仅处于当前 Space 不能证明窗口已显示。不可见或不在当前 Space 时重建面板，并保留视图、外观与窗口层级。2026-10-23 在 macOS 15.8.1 的 TextEdit 复现并验证：原路径有 marked text 但无候选，修正后可重复显示、空格上屏与再次输入；Option+Enter 输出 optimize，第三页单字，分段选词退格恢复。
 
 IMK 输入法，源码按 `app / host / imk / candidates / menubar / preferences` 分目录。
+panic hook 仅记录位置与 backtrace，`imk::catch_panic` 仅记录回调名，不格式化异常正文；仍保留取消待定切换、注销定时器及缓冲区原样上屏的善后流程。
 
 - 控制器必须覆盖 `recognizedEvents:`，订阅 `KeyDown | FlagsChanged`，否则 IMK 的默认声明只有 `KeyDown`，
   Shift / Ctrl 的单击状态机收不到修饰键事件。订阅非默认掩码后 IMK 不再提供默认鼠标提交，另订阅三种鼠标按下事件，

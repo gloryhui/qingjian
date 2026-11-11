@@ -28,7 +28,7 @@ const USER_NGRAM_FILE: &str = "user-ngram.tsv";
 /// 按输入串记的选择文件名，与词频文件同目录：`输入串\t词\t次数`。
 const USER_CHOICES_FILE: &str = "user-choices.tsv";
 
-/// 个人英文词表文件名，与词频文件同目录：`词\t次数`（词按第一次敲的写法存）。
+/// 个人英文词表文件名，与词频文件同目录：`词\t次数`（词按最近一次敲的写法存）。
 const USER_ENGLISH_FILE: &str = "user-english.tsv";
 
 /// 个人敲错表文件名，与词频文件同目录：`敲的\t要的\t次数`（音节级，接受过的纠正）。
@@ -90,7 +90,7 @@ pub struct FrequencyLearner {
     /// 按输入串记的选择自上次保存后是否有变化。
     choices_dirty: bool,
 
-    /// 个人英文词：小写编码 → (第一次敲的写法, 带衰减的次数)。回车原样上屏的英文词、选过的英文候选。
+    /// 个人英文词：小写编码 → (最近一次敲的写法, 带衰减的次数)。回车原样上屏的英文词、选过的英文候选。
     english: BTreeMap<String, (String, Decay)>,
 
     /// 个人英文词组成的词表，随 `english` 重建。

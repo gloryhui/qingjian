@@ -54,7 +54,11 @@ impl Host {
     pub fn clear_notice(&mut self) {
         if self.notice.take().is_some() && self.translation.is_none() {
             self.reset_session(None, Vec::new());
-            self.window.hide();
+            if self.engine.is_composing() {
+                self.window.hide_temporarily();
+            } else {
+                self.window.hide();
+            }
         }
     }
 

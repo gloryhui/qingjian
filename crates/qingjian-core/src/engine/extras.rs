@@ -1,6 +1,13 @@
 //! 附加候选：日期时间等快捷项、中英混输的英文词与补全、emoji。
 
-use super::*;
+use super::{
+    EMOJI_PER_WORD, EMOJI_SCAN, EMOJI_TOTAL, ENGLISH_COMPLETIONS, Engine, INLINE_SHORTCUTS,
+    Learner, MIN_COMPLETION_LETTERS,
+};
+use crate::candidate::{Candidate, CandidateKind};
+use crate::custom_phrase::{CustomPhrase, expand_variables};
+use crate::shortcut;
+use qingjian_dictionary::WordList;
 
 impl Engine {
     /// 精确匹配自定义输入码时，数字键应选择候选。
@@ -12,23 +19,35 @@ impl Engine {
                 .any(|p| p.enabled && p.code == self.composition.scope())
     }
 
-    /// 所有普通候选完成排序后按输入码固定位置。
+    /// 所有普通候选完成排序后按输入码固定位置；时间变量在候选显示和上屏前展开。
     pub(super) fn insert_custom_phrases(&self, items: &mut Vec<Candidate>) {
+        if !self.has_custom_phrase() {
+            return;
+        }
+        self.insert_custom_phrases_at(items, &jiff::Zoned::now());
+    }
+
+    /// 固定时钟版本供回归测试与调用方共用；`CandidateKind::Custom` 保留原 position 以找回模板。
+    pub(super) fn insert_custom_phrases_at(&self, items: &mut Vec<Candidate>, now: &jiff::Zoned) {
         if self.english_mode {
             return;
         }
-        let mut phrases: Vec<_> = self
-            .custom_phrases
-            .iter()
-            .filter(|p| p.enabled && p.code == self.composition.scope())
+        let phrases: Vec<(usize, String)> = self
+            .scope_phrases()
+            .into_iter()
+            .map(|phrase| {
+                (
+                    phrase.position,
+                    expand_variables(&phrase.text, now).into_owned(),
+                )
+            })
             .collect();
-        phrases.sort_by_key(|p| p.position);
-        for phrase in phrases {
+        for (position, text) in phrases {
             items.insert(
-                (phrase.position - 1).min(items.len()),
+                (position - 1).min(items.len()),
                 Candidate {
-                    text: phrase.text.clone(),
-                    kind: CandidateKind::Custom(phrase.position),
+                    text,
+                    kind: CandidateKind::Custom(position),
                     syllables: Vec::new(),
                     reading: None,
                     translation: None,
@@ -36,6 +55,17 @@ impl Engine {
                 },
             );
         }
+    }
+
+    /// 当前输入码下启用的短语，按固定 position 排序；返回值仍指向含变量的原始模板。
+    pub(super) fn scope_phrases(&self) -> Vec<&CustomPhrase> {
+        let mut phrases: Vec<_> = self
+            .custom_phrases
+            .iter()
+            .filter(|phrase| phrase.enabled && phrase.code == self.composition.scope())
+            .collect();
+        phrases.sort_by_key(|phrase| phrase.position);
+        phrases
     }
 
     /// 日期 / 时间 / 星期这类快捷候选插在本地首选之后：`rq` 首选仍是词库里的词，快捷写法紧随其后。
@@ -50,8 +80,15 @@ impl Engine {
         if shortcuts.is_empty() {
             return;
         }
+        let mut shortcuts = shortcuts;
+        let tail = if shortcuts.len() > INLINE_SHORTCUTS {
+            shortcuts.split_off(INLINE_SHORTCUTS)
+        } else {
+            Vec::new()
+        };
         let position = items.len().min(1);
         items.splice(position..position, shortcuts);
+        items.extend(tail);
     }
 
     /// 中英混输：整段输入是英文词就把它加进候选。
@@ -179,14 +216,14 @@ impl Engine {
                     index += 1;
                 }
             }
-            for emoji in emojis.iter().take(EMOJI_PER_WORD) {
+            for emoji in emojis.take(EMOJI_PER_WORD) {
                 if inserted >= EMOJI_TOTAL {
                     break;
                 }
                 items.insert(
                     index,
                     Candidate {
-                        text: emoji.clone(),
+                        text: emoji.to_owned(),
                         kind: CandidateKind::Emoji,
                         syllables: syllables.clone(),
                         reading: Some(word.clone()),

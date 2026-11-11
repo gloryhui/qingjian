@@ -33,11 +33,13 @@ pub fn import(source: &Path, dest_dir: &Path) -> Result<Imported, DictionaryErro
         (dictionary, metadata)
     } else {
         let text = std::fs::read_to_string(source)?;
-        let (tsv, name) = if rime::looks_like_rime(&text) {
-            let parsed = rime::to_tsv(&text);
+        // 带 BOM 时会认不出 Rime 的 YAML 头，TSV 的第一个词也会留下 U+FEFF。
+        let text = text.strip_prefix('\u{feff}').unwrap_or(&text);
+        let (tsv, name) = if rime::looks_like_rime(text) {
+            let parsed = rime::to_tsv(text);
             (parsed.tsv, parsed.name)
         } else {
-            (text, None)
+            (text.to_owned(), None)
         };
         let dictionary = Dictionary::parse(&tsv)?;
         let metadata = Metadata {
@@ -80,12 +82,27 @@ pub fn target_name(stem: &str) -> PathBuf {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::sync::atomic::{AtomicU64, Ordering};
+
+    static NEXT_TEST_DIR: AtomicU64 = AtomicU64::new(0);
+
+    fn test_dir(label: &str) -> PathBuf {
+        let sequence = NEXT_TEST_DIR.fetch_add(1, Ordering::Relaxed);
+        let unique = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap()
+            .as_nanos();
+        let dir = std::env::temp_dir().join(format!(
+            "qingjian-import-{label}-{}-{unique}-{sequence}",
+            std::process::id()
+        ));
+        std::fs::create_dir(&dir).unwrap();
+        dir
+    }
 
     #[test]
     fn imports_tsv_and_rime_into_qj() {
-        let dir = std::env::temp_dir().join(format!("qingjian-import-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&dir);
-        std::fs::create_dir_all(&dir).unwrap();
+        let dir = test_dir("formats");
         let tsv = dir.join("finance.tsv");
         std::fs::write(&tsv, "账套\tzhang tao\t500\n").unwrap();
         let imported = import(&tsv, &dir.join("dicts")).unwrap();
@@ -110,6 +127,41 @@ mod tests {
             dictionary.lookup(&["min", "fa", "dian"], false)[0].text,
             "民法典"
         );
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn imports_tsv_and_rime_saved_with_a_bom() {
+        let dir = test_dir("bom");
+        let tsv = dir.join("finance.tsv");
+        std::fs::write(&tsv, "\u{feff}账套\tzhang tao\t500\n").unwrap();
+        let imported = import(&tsv, &dir.join("dicts")).unwrap();
+        let dictionary = Dictionary::from_path(&imported.path).unwrap();
+        assert_eq!(dictionary.lookup(&["zhang", "tao"], false)[0].text, "账套");
+
+        let rime = dir.join("law.dict.yaml");
+        std::fs::write(
+            &rime,
+            "\u{feff}# Rime dictionary\n---\nname: law\n...\n民法典\tmin fa dian\n",
+        )
+        .unwrap();
+        let imported = import(&rime, &dir.join("dicts")).unwrap();
+        assert_eq!(imported.name, "law");
+        let dictionary = Dictionary::from_path(&imported.path).unwrap();
+        assert_eq!(
+            dictionary.lookup(&["min", "fa", "dian"], false)[0].text,
+            "民法典"
+        );
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn rejects_empty_input() {
+        let dir = test_dir("empty");
+        let empty = dir.join("empty.tsv");
+        std::fs::write(&empty, "").unwrap();
+        let error = import(&empty, &dir.join("dicts")).unwrap_err();
+        assert!(matches!(error, DictionaryError::Corrupt(_)));
         std::fs::remove_dir_all(&dir).unwrap();
     }
 

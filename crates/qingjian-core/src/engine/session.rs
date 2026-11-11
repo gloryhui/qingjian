@@ -47,6 +47,9 @@ pub struct EngineSession {
     /// 当前可见候选的译词。
     displayed: Vec<(Language, String)>,
 
+    /// 这段组句生成过的 UUID / 时间戳，切回该组句时仍保持稳定。
+    generated_forms: super::generated::GeneratedForms,
+
     /// 本会话最近的上屏前文。
     history: InputHistory,
 
@@ -82,6 +85,7 @@ impl Engine {
             &mut session.committed_since_break,
         );
         std::mem::swap(&mut self.displayed, &mut session.displayed);
+        std::mem::swap(&mut self.generated_forms, &mut session.generated_forms);
         std::mem::swap(&mut self.history, &mut session.history);
         std::mem::swap(&mut self.chain, &mut session.chain);
         self.forget_span_cache();
@@ -104,6 +108,7 @@ impl EngineSession {
         self.composition_started = None;
         self.committed_since_break = false;
         self.displayed.clear();
+        *self.generated_forms.borrow_mut() = None;
         self.history.clear();
         self.chain = CommitChain::default();
     }
@@ -125,6 +130,7 @@ impl Engine {
         self.composition_started = None;
         self.committed_since_break = false;
         self.displayed.clear();
+        *self.generated_forms.borrow_mut() = None;
         self.history.clear();
         self.chain = CommitChain::default();
         self.rescoring_before = None;

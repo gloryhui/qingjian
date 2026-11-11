@@ -143,7 +143,7 @@ impl PhrasesPage {
         note_full(
             layout,
             mtm,
-            "自定义短语（保留空格与换行，可输入地址、长文本、符号）：",
+            "自定义短语（保留空格与换行，可输入地址、长文本、符号）。支持时间变量，例如 {year}-{month:02}-{day:02}、{hour:02}:{minute}，其它内容原样输出：",
         );
         let scroll = NSScrollView::initWithFrame(mtm.alloc(), NSRect::ZERO);
         scroll.setHasVerticalScroller(true);

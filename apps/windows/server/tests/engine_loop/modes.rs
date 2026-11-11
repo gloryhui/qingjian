@@ -61,6 +61,39 @@ fn expression_mode_takes_digits_and_operators() {
 }
 
 #[test]
+fn generated_expression_keywords_keep_number_selection_and_date_offsets() {
+    let mut router = router();
+    let (_, _, frame) = type_letters(&mut router, "vuuid");
+    assert_eq!(frame.candidates.items.len(), 4);
+    let expected = frame.candidates.items[1].text.clone();
+    let (outcome, commit, frame) = press(&mut router, digit(2));
+    assert_eq!((outcome, commit), (KeyOutcome::Consumed, Some(expected)));
+    assert!(preedit(&frame).is_empty());
+
+    let (_, _, frame) = type_letters(&mut router, "vts");
+    assert_eq!(frame.candidates.items.len(), 4);
+    let expected = frame.candidates.items[2].text.clone();
+    let (outcome, commit, frame) = press(&mut router, digit(3));
+    assert_eq!((outcome, commit), (KeyOutcome::Consumed, Some(expected)));
+    assert!(preedit(&frame).is_empty());
+
+    type_letters(&mut router, "vnow");
+    press(&mut router, punct(';'));
+    let (_, _, frame) = press(&mut router, digit(4));
+    assert_eq!(preedit(&frame), "vnow;4");
+    assert!(!candidate_texts(&frame).is_empty());
+    press(&mut router, function_key(0x1B));
+
+    type_letters(&mut router, "vnow");
+    press(&mut router, punct('：'));
+    press(&mut router, punct('+'));
+    press(&mut router, digit(1));
+    let (_, _, frame) = press(&mut router, digit(0));
+    assert_eq!(preedit(&frame), "vnow：+10");
+    assert!(!candidate_texts(&frame).is_empty());
+}
+
+#[test]
 fn expression_mode_spells_chinese_numerals() {
     let mut router = router();
     type_letters(&mut router, "v");

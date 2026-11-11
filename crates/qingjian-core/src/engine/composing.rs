@@ -124,6 +124,7 @@ impl Engine {
 
     /// 组句里要删东西了：第一次删之前把缓冲区留个快照，上屏时对比最终键串，不同就是一次重打（`retype`）。
     fn note_edit(&mut self) {
+        self.clear_generated_forms();
         if self.retype_snapshot.is_none() && !self.composition.is_empty() {
             self.retype_snapshot = Some(self.composition.text().to_owned());
         }
@@ -166,6 +167,7 @@ impl Engine {
     }
 
     pub fn push(&mut self, c: char) {
+        self.clear_generated_forms();
         if self.composition.is_empty() {
             // 新一段组句：从这一键起算耗时、翻页与重打
             self.composition_started = Some(Instant::now());
@@ -206,6 +208,7 @@ impl Engine {
     }
 
     pub fn clear(&mut self) {
+        self.clear_generated_forms();
         self.selected.clear();
         self.composition.clear();
         self.aux_code = None;
@@ -287,6 +290,19 @@ impl Engine {
                 .is_expression(self.composition.text(), self.zhuyin)
     }
 
+    /// 表达式模式下这个字符交给 [`Self::push`] 还是当选词键。
+    ///
+    /// `uuid` / `ts` 已经出完整候选时，数字留给候选选择；其余表达式字符仍可继续输入。
+    /// `now` 不在这里特殊处理，因此 `vnow+4`、`vnow;-4` 等偏移照常接收数字与符号。
+    pub fn expression_input(&self, c: char) -> bool {
+        if !self.expression_mode() || !shortcut::is_expression_char(c) {
+            return false;
+        }
+        let text = self.composition.text();
+        let body = text.strip_prefix(self.modes().expression).unwrap_or(text);
+        !(c.is_ascii_digit() && shortcut::is_generated_keyword(body))
+    }
+
     /// 英文直输段：缓冲区里有拼音以外的字符（`no-way`），整段原样上屏、不解析拼音。
     /// 表达式模式与问字模式优先于它。
     pub fn raw_mode(&self) -> bool {
@@ -344,6 +360,7 @@ impl Engine {
 
     /// 放弃当前拼音，原样返回给壳（通常是用户按回车要上屏字母本身）。
     pub fn take_raw(&mut self) -> String {
+        self.clear_generated_forms();
         let mut selected = self.commit_selected();
         // 回车原样上屏拼音段：码段（没上屏的码）到此结束
         self.aux_code = None;

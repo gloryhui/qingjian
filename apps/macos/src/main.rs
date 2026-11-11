@@ -11,12 +11,24 @@ mod error;
 mod host;
 mod imk;
 mod menubar;
+#[cfg(test)]
+mod panic_logging_tests;
 mod preferences;
 
 use objc2::{AnyThread, ClassType, MainThreadMarker};
 use objc2_app_kit::{NSApplication, NSApplicationActivationPolicy};
 use objc2_foundation::NSString;
 use objc2_input_method_kit::IMKServer;
+
+fn panic_hook(info: &std::panic::PanicHookInfo<'_>) {
+    let location = info.location();
+    tracing::error!(
+        file = location.map(|location| location.file()),
+        line = location.map(|location| location.line()),
+        backtrace = %std::backtrace::Backtrace::force_capture(),
+        "panic，正文已省略"
+    );
+}
 
 fn main() {
     // `--register` 起的子进程：在干净的 TIS 缓存里回读启用状态并切成当前（见 input_source.rs）
@@ -39,11 +51,9 @@ fn main() {
     }
     let _log_guard = app::logging::init();
     // panic 的位置与 backtrace 记进日志（拦截在 imk::catch_panic，这里只记不碰状态）；
-    // 后台线程（云联想）的 panic 也经过这里，否则只会打到没人看的 stderr
-    std::panic::set_hook(Box::new(|info| {
-        let backtrace = std::backtrace::Backtrace::force_capture();
-        tracing::error!(%info, %backtrace, "panic");
-    }));
+    // 后台线程（云联想）的 panic 也经过这里，否则只会打到没人看的 stderr。
+    // panic payload 可能带用户正文，只记位置和 backtrace。
+    std::panic::set_hook(Box::new(panic_hook));
     let info = app::BundleInfo::from_main_bundle();
     tracing::info!(connection = %info.connection_name, bundle = %info.identifier, version = %info.version, "启动");
 

@@ -17,6 +17,59 @@ fn absent_slot_keeps_digit_in_buffer_and_raw_submission() {
     key(&mut router, 0x35, Some('5'), normal);
     assert_eq!(key(&mut router, 13, None, normal).1.as_deref(), Some("qq5"));
 }
+
+#[test]
+fn generated_expression_keywords_keep_number_selection_and_date_offsets() {
+    let normal = KeyModifiers::default();
+    let mut router = router(5);
+
+    compose(&mut router, "vuuid", normal);
+    let frame = router.current_frame();
+    assert_eq!(frame.candidates.items.len(), 4);
+    let expected = frame.candidates.items[1].text.clone();
+    let (outcome, commit, frame) = key(&mut router, 0x32, Some('2'), normal);
+    assert_eq!((outcome, commit), (KeyOutcome::Consumed, Some(expected)));
+    assert!(frame.preedit.is_empty());
+
+    compose(&mut router, "vts", normal);
+    let frame = router.current_frame();
+    assert_eq!(frame.candidates.items.len(), 4);
+    let expected = frame.candidates.items[2].text.clone();
+    let (outcome, commit, frame) = key(&mut router, 0x33, Some('3'), normal);
+    assert_eq!((outcome, commit), (KeyOutcome::Consumed, Some(expected)));
+    assert!(frame.preedit.is_empty());
+
+    compose(&mut router, "vnow", normal);
+    key(&mut router, 0xBA, Some(';'), normal);
+    let (outcome, commit, frame) = key(&mut router, 0x34, Some('4'), normal);
+    assert_eq!((outcome, commit), (KeyOutcome::Consumed, None));
+    assert_eq!(
+        frame
+            .preedit
+            .iter()
+            .map(|part| part.text.as_str())
+            .collect::<String>(),
+        "vnow;4"
+    );
+    assert!(!frame.candidates.items.is_empty());
+    key(&mut router, 27, None, normal);
+
+    compose(&mut router, "vnow", normal);
+    key(&mut router, 0xBA, Some('：'), normal);
+    key(&mut router, 0x6b, Some('+'), normal);
+    key(&mut router, 0x31, Some('1'), normal);
+    let (_, _, frame) = key(&mut router, 0x30, Some('0'), normal);
+    assert_eq!(
+        frame
+            .preedit
+            .iter()
+            .map(|part| part.text.as_str())
+            .collect::<String>(),
+        "vnow：+10"
+    );
+    assert!(!frame.candidates.items.is_empty());
+}
+
 #[test]
 fn raw_segment_preserves_digit_and_space_exactly_once() {
     let mut router = router(5);

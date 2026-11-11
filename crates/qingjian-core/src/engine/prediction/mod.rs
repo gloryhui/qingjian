@@ -85,9 +85,10 @@ impl Engine {
         // 问字模式：问题本身就是全部上下文，不带应用文本、不要整句、本地没有候选可提示
         let question = self.modes().is_question(scope, self.zhuyin);
         if question
-            && shortcut::unicode_form(self.modes().question_body(scope, self.zhuyin)).is_some()
+            && (shortcut::unicode_form(self.modes().question_body(scope, self.zhuyin)).is_some()
+                || scope.eq_ignore_ascii_case(shortcut::UUID_KEYWORD))
         {
-            // 码点输入本地就能答，不问云端
+            // 码点和 UUID 本地就能答，不问云端
             return None;
         }
         let (kind, pinyin_source, before, after) = if question {

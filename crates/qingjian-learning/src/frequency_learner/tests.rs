@@ -293,28 +293,69 @@ fn user_words_round_trip_through_tsv_and_form_a_dictionary() {
 
 #[test]
 fn english_words_round_trip_through_tsv_and_form_a_word_list() {
-    let dir = std::env::temp_dir().join("qingjian-user-english-test");
-    std::fs::create_dir_all(&dir).unwrap();
+    struct TestDirectory(std::path::PathBuf);
+
+    impl Drop for TestDirectory {
+        fn drop(&mut self) {
+            let _ = std::fs::remove_dir_all(&self.0);
+        }
+    }
+
+    let dir = std::env::temp_dir().join(format!(
+        "qingjian-user-english-test-{}-{}",
+        std::process::id(),
+        std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap()
+            .as_nanos()
+    ));
+    std::fs::create_dir(&dir).unwrap();
+    let _test_directory = TestDirectory(dir.clone());
     let path = dir.join("user.tsv");
-    let _ = std::fs::remove_file(FrequencyLearner::english_path(&path));
     let mut learner = FrequencyLearner::from_path(&path).unwrap();
     assert!(learner.user_english().is_none());
-    learner.learn_english("gist");
     learner.learn_english("Gist");
-    learner.learn_english("python");
-    assert_eq!(learner.english_count(), 2);
-    // 第一次敲的写法留下，次数合并
+    assert_eq!(learner.user_english().unwrap().get("gist"), Some("Gist"));
+    learner.today.set(0);
+    learner.learn_english("gist");
     assert_eq!(learner.user_english().unwrap().get("gist"), Some("gist"));
-    assert_eq!(learner.user_english().unwrap().complete("g", 3), ["gist"]);
+    learner.today.set(0);
+    learner.learn_english("Gist");
+    learner.learn_english("hello");
+    learner.learn_english("Hello");
+    learner.learn_english("python");
+    assert_eq!(learner.english_count(), 3);
+    // 写法跟最近一次输入走；次数和最近使用日仍在同一条记录上累计。
+    assert_eq!(learner.user_english().unwrap().get("gist"), Some("Gist"));
+    assert_eq!(learner.user_english().unwrap().get("hello"), Some("Hello"));
+    assert_eq!(learner.user_english().unwrap().complete("g", 3), ["Gist"]);
+    let entry = learner.english.get("gist").unwrap();
+    assert_eq!(entry.1.count, 3);
+    assert_eq!(entry.1.last_used, learner.today.get());
+    assert_ne!(entry.1.last_used, 0);
+    assert_eq!(learner.english.get("hello").unwrap().1.count, 2);
     learner.flush();
+
     let reloaded = FrequencyLearner::from_path(&path).unwrap();
-    assert_eq!(reloaded.english_count(), 2);
+    assert_eq!(reloaded.english_count(), 3);
+    assert_eq!(reloaded.user_english().unwrap().get("gist"), Some("Gist"));
+    assert_eq!(reloaded.user_english().unwrap().get("hello"), Some("Hello"));
+    let entry = reloaded.english.get("gist").unwrap();
+    assert_eq!(entry.1.count, 3);
+    assert_eq!(entry.1.last_used, learner.today.get());
+    assert_eq!(reloaded.english.get("hello").unwrap().1.count, 2);
     assert_eq!(
         reloaded.user_english().unwrap().get("python"),
         Some("python")
     );
     let saved = std::fs::read_to_string(FrequencyLearner::english_path(&path)).unwrap();
-    assert!(saved.contains("gist\t2"));
+    assert!(saved.contains("Gist\t3"), "{saved:?}");
+    assert!(saved.contains("Hello\t2"), "{saved:?}");
+    let days = std::fs::read_to_string(FrequencyLearner::english_days_path(&path)).unwrap();
+    assert!(
+        days.contains(&format!("gist\t{}", learner.today.get())),
+        "{days:?}"
+    );
 }
 
 #[test]

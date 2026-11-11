@@ -465,3 +465,45 @@ fn option_arrows_move_the_cursor_by_syllable() {
     assert!(engine.move_cursor_syllable_right());
     assert_eq!(engine.composition().cursor(), "hello".len());
 }
+
+/// `ch` 分给 成、灰 两个声母时，候选上屏要吃完整个简拼串。
+#[test]
+fn abbreviation_reading_c_h_as_two_initials_commits_every_key() {
+    let dictionary =
+        Dictionary::parse("蜡炬成灰泪始干\tla ju cheng hui lei shi gan\t100\n").unwrap();
+    let mut engine = Engine::new(dictionary);
+    engine.set_input("ljchlsg");
+    let idiom = engine
+        .query()
+        .unwrap()
+        .candidates
+        .items
+        .into_iter()
+        .find(|c| c.text == "蜡炬成灰泪始干")
+        .unwrap();
+    assert_eq!(engine.commit(&idiom), "蜡炬成灰泪始干");
+    assert!(
+        engine.composition().is_empty(),
+        "残留 composition：{:?}",
+        engine.composition().text()
+    );
+}
+
+#[test]
+fn abbreviation_commit_keeps_the_tail_after_a_prefix_candidate() {
+    let dictionary =
+        Dictionary::parse("蜡炬\tla ju\t1000\n蜡炬成灰泪始干\tla ju cheng hui lei shi gan\t100\n")
+            .unwrap();
+    let mut engine = Engine::new(dictionary);
+    engine.set_input("ljchlsg");
+    let prefix = engine
+        .query()
+        .unwrap()
+        .candidates
+        .items
+        .into_iter()
+        .find(|candidate| candidate.text == "蜡炬")
+        .unwrap();
+    assert_eq!(engine.commit(&prefix), "蜡炬");
+    assert_eq!(engine.composition().text(), "chlsg");
+}

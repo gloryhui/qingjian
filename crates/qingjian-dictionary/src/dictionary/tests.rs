@@ -98,6 +98,16 @@ fn rejects_malformed_line() {
     assert!(matches!(error, DictionaryError::Line { line: 1, .. }));
 }
 
+#[test]
+fn strips_a_utf8_bom_before_parsing_tsv() {
+    let dictionary = Dictionary::parse("\u{feff}账套\tzhang tao\t500\n").unwrap();
+    assert_eq!(
+        texts(&dictionary.lookup(&["zhang", "tao"], false)),
+        ["账套"]
+    );
+    assert!(Dictionary::parse("\u{feff}").unwrap().is_empty());
+}
+
 /// 与线性扫描版对拍：随机词库、随机模式（含每个位置多种写法），结果集必须完全一致（顺序按键排序后比较）。
 #[test]
 fn narrowing_agrees_with_linear_scan() {

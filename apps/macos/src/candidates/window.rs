@@ -10,6 +10,7 @@ use objc2_app_kit::{
 use objc2_foundation::{NSPoint, NSRect, NSSize};
 use qingjian_platform::{CandidateRenderer, LayoutMode, ThemeMode};
 
+use super::anchor::{AnchorCache, finite_anchor_geometry, finite_anchor_size, mouse_anchor};
 use super::frame::Frame;
 use super::theme::Theme;
 use super::view::CandidateView;
@@ -24,9 +25,6 @@ const SNIPASTE_BUNDLE_ID: &str = "com.Snipaste";
 /// 候选窗口与光标行之间的间隙。
 const CARET_GAP: f64 = 4.0;
 
-/// 应用给不出光标位置时，拿鼠标位置当光标，按这个高度算一行。
-const FALLBACK_LINE_HEIGHT: f64 = 16.0;
-
 pub struct CandidateWindow {
     /// 面板本体。不在当前 Space 时会整个换新（见 [`Self::order_front_on_active_space`]）。
     panel: Retained<NSPanel>,
@@ -39,6 +37,9 @@ pub struct CandidateWindow {
 
     /// 当前面板层级；换 Space 重建面板时需保留。
     panel_level: NSWindowLevel,
+
+    /// 当前组句用过的光标锚点；应用暂时量不到光标时沿用，避免候选窗追着鼠标跑。
+    anchor_cache: AnchorCache,
 
     /// 用来取屏幕尺寸。
     mtm: MainThreadMarker,
@@ -53,6 +54,7 @@ impl CandidateWindow {
             view,
             appearance: None,
             panel_level: POPUP_MENU_LEVEL,
+            anchor_cache: AnchorCache::default(),
             mtm,
         }
     }
@@ -69,9 +71,28 @@ impl CandidateWindow {
             self.hide();
             return;
         }
+        let caret = self.known_anchor(anchor);
+        let remembered_is_visible = self
+            .anchor_cache
+            .last()
+            .is_some_and(|anchor| self.known_anchor(anchor).is_some());
+        let mouse = || mouse_anchor(NSEvent::mouseLocation());
+        let (anchor, source) = self
+            .anchor_cache
+            .resolve(caret, mouse, remembered_is_visible);
+        tracing::trace!(?anchor, ?source, "候选窗口锚点");
         let size = self.view.set_frame(&frame);
+        if !finite_anchor_size(size) {
+            tracing::warn!(?size, "候选窗口尺寸不是有限值，放弃本帧");
+            return;
+        }
         let origin = self.place(size, anchor);
-        self.panel.setFrame_display(NSRect::new(origin, size), true);
+        let target = NSRect::new(origin, size);
+        if !finite_anchor_geometry(target) {
+            tracing::warn!(?anchor, ?target, "候选窗口坐标不是有限值，放弃本帧");
+            return;
+        }
+        self.panel.setFrame_display(target, true);
         self.order_front_on_active_space();
         if !self.panel.isVisible() {
             let app = NSApplication::sharedApplication(self.mtm);
@@ -88,8 +109,20 @@ impl CandidateWindow {
         }
     }
 
-    pub fn hide(&self) {
+    /// 结束当前组句或会话时收起，同时丢掉本段锚点。
+    pub fn hide(&mut self) {
+        self.anchor_cache.clear();
         self.panel.orderOut(None);
+    }
+
+    /// 只为提示等界面元素暂时收起，活跃组句的锚点继续保留。
+    pub fn hide_temporarily(&self) {
+        self.panel.orderOut(None);
+    }
+
+    /// 切换输入会话或应用时丢弃旧锚点；下一次显示重新向应用取。
+    pub fn forget_anchor(&mut self) {
+        self.anchor_cache.clear();
     }
 
     /// 恢复显示并排到最前，确认可见且处于当前 Space；失败则换一块新面板。
@@ -163,20 +196,15 @@ impl CandidateWindow {
     /// 窗口左下角坐标：贴在光标行下方；下方放不下放上方；不出光标所在的那块屏幕。
     /// 光标矩形是零或落在所有屏幕之外（应用不支持、或给的是胡话）时以鼠标位置为准，至少落在用户看着的屏幕上。
     fn place(&self, size: NSSize, anchor: NSRect) -> NSPoint {
-        let (anchor, screen) = match screen_containing(self.mtm, anchor.origin) {
-            Some(screen) if !(anchor.size.height == 0.0 && anchor.origin == NSPoint::ZERO) => {
-                (anchor, screen)
-            }
-            _ => {
-                let mouse = NSEvent::mouseLocation();
-                let anchor = NSRect::new(mouse, NSSize::new(0.0, FALLBACK_LINE_HEIGHT));
+        let (anchor, screen) = self
+            .caret_and_screen(anchor)
+            .or_else(|| self.caret_and_screen(mouse_anchor(NSEvent::mouseLocation())))
+            .unwrap_or_else(|| {
                 (
-                    anchor,
-                    screen_containing(self.mtm, mouse)
-                        .unwrap_or_else(|| main_screen_or_anywhere(self.mtm)),
+                    mouse_anchor(NSPoint::ZERO),
+                    main_screen_or_anywhere(self.mtm),
                 )
-            }
-        };
+            });
         let min_x = screen.origin.x;
         let max_x = (screen.origin.x + screen.size.width - size.width).max(min_x);
         let x = anchor.origin.x.clamp(min_x, max_x);
@@ -194,6 +222,17 @@ impl CandidateWindow {
         // 无论怎么算，最后都要落在这块屏幕里：出屏等于不显示
         let max_y = (top - size.height).max(screen.origin.y);
         NSPoint::new(x, y.clamp(screen.origin.y, max_y))
+    }
+
+    fn known_anchor(&self, anchor: NSRect) -> Option<NSRect> {
+        self.caret_and_screen(anchor).map(|(anchor, _)| anchor)
+    }
+
+    fn caret_and_screen(&self, anchor: NSRect) -> Option<(NSRect, NSRect)> {
+        finite_anchor_geometry(anchor)
+            .then(|| screen_containing(self.mtm, anchor.origin))
+            .flatten()
+            .map(|screen| (anchor, screen))
     }
 }
 

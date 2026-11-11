@@ -21,6 +21,7 @@ use crate::menubar;
 mod command;
 mod commit;
 mod display;
+mod marked_text;
 mod mode;
 mod route;
 mod text;
@@ -124,6 +125,7 @@ define_class!(
             let done = catch_panic("commitComposition", || {
                 if let Some(client) = client {
                     self.commit_raw(client);
+                    client.set_marked_text("", 0);
                 }
                 host::with(|h| {
                     h.cancel_prediction();
@@ -155,6 +157,7 @@ define_class!(
                     h.reload_config_if_changed();
                     h.indicator.activate(h.mode.english());
                     h.watch.start();
+                    h.window.forget_anchor();
                 });
             });
             if done.is_none() {
@@ -192,6 +195,7 @@ define_class!(
                 });
                 if let Some(client) = client {
                     self.commit_raw(client);
+                    client.set_marked_text("", 0);
                 }
                 // 切换输入源时无论如何都收掉候选框，不能留一个孤儿窗口在屏幕上
                 host::with(|h| {

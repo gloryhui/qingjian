@@ -95,6 +95,7 @@ impl QingjianInputController {
     /// 状态项立刻跟上。
     pub(super) fn switch_language(&self, client: TextClient<'_>) {
         self.commit_raw(client);
+        client.set_marked_text("", 0);
         let english = host::with(|h| {
             h.engine.set_english_mode(false);
             h.end_translation();

@@ -158,3 +158,35 @@ fn custom_preview_handles_unicode_controls_and_limits() {
     assert_eq!(CustomPhrase::preview("甲", 0), "…");
     assert_eq!(CustomPhrase::preview("", 0), "");
 }
+
+#[test]
+fn expanded_time_variables_commit_the_displayed_text_and_keep_the_template() {
+    let mut e = engine();
+    e.set_custom_phrases(vec![
+        phrase("rqx", 1, "{year}-{month:02}-{day:02} {hour:02}:{minute:02}"),
+        phrase("rqx", 3, "未知{unknown}"),
+    ])
+    .unwrap();
+    e.set_input("rqx");
+    let now = jiff::civil::date(2026, 3, 8)
+        .at(9, 5, 7, 0)
+        .to_zoned(jiff::tz::TimeZone::fixed(jiff::tz::offset(8)))
+        .unwrap();
+    let mut items = Vec::new();
+    e.insert_custom_phrases_at(&mut items, &now);
+    assert_eq!(items[0].text, "2026-03-08 09:05");
+    assert_eq!(items[0].kind, CandidateKind::Custom(1));
+    assert_eq!(items[1].text, "未知{unknown}");
+    assert_eq!(items[1].kind, CandidateKind::Custom(3));
+    assert_eq!(
+        e.scope_phrases()
+            .into_iter()
+            .find(|phrase| phrase.position == 1)
+            .unwrap()
+            .text,
+        "{year}-{month:02}-{day:02} {hour:02}:{minute:02}"
+    );
+
+    let candidate = items[0].clone();
+    assert_eq!(e.commit(&candidate), "2026-03-08 09:05");
+}

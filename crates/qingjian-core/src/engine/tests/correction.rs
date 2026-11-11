@@ -290,6 +290,49 @@ fn commit_alignment_backtracks_over_typo_variants() {
 }
 
 #[test]
+fn failed_alignment_search_visits_a_bounded_number_of_states() {
+    let engine = engine();
+    let input = format!("{}x", "a".repeat(80));
+    let mut syllables = vec!["aaaa".to_owned(); 40];
+    syllables.push("z".to_owned());
+
+    // 每个 aaaa 都能吃 1..4 个字母；最终 z 对 x 对不上，压力来自大量重叠切分。
+    let (alignment, failed_states) = engine.align_full_with_failed_state_count(&input, &syllables);
+    assert!(alignment.is_none());
+    assert!(failed_states > 100, "压力输入没有深入回溯：{failed_states}");
+    let memo_bound = input.len() * syllables.len();
+    assert!(
+        failed_states <= memo_bound,
+        "失败状态缓存失守：{failed_states} > {memo_bound}"
+    );
+}
+
+#[test]
+fn full_pinyin_fuzzy_final_syllable_consumes_entire_input() {
+    let dictionary = Dictionary::parse("出勤\tchu qin\t1000\n").unwrap();
+    let mut engine = Engine::new(dictionary);
+    engine.set_fuzzy(FuzzyRules {
+        in_ing: true,
+        ..FuzzyRules::default()
+    });
+    engine.set_input("chuqing");
+    let chuqin = engine
+        .query()
+        .unwrap()
+        .candidates
+        .items
+        .into_iter()
+        .find(|candidate| candidate.text == "出勤")
+        .unwrap();
+    assert_eq!(engine.commit(&chuqin), "出勤");
+    assert!(
+        engine.composition().is_empty(),
+        "残留 composition：{:?}",
+        engine.composition().text()
+    );
+}
+
+#[test]
 fn unfinished_last_syllable_is_not_recorded_as_a_typo() {
     let engine = engine();
     let syllables =

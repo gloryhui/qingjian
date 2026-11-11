@@ -289,7 +289,7 @@ system_text_replacements = true
 # 自定义短语示例：取消下面各行注释后启用；同码同位置不能重复。
 # [[custom_phrases]]
 # code = "ww"       # 输入码：1–32 个小写英文字母
-# text = "；"       # 原样上屏的文本，可包含空格与换行
+# text = "；"       # 原样上屏的文本，可包含空格与换行；支持 {year} {month} {day} {hour} {minute} {second} {weekday}，如 {year}-{month:02}-{day:02}
 # position = 1      # 固定候选位置：1–9
 # enabled = true    # 是否启用；停用仍保留位置
 
