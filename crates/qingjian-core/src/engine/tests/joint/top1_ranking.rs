@@ -57,6 +57,28 @@ fn top(engine: &mut Engine, input: &str) -> String {
     engine.query().unwrap().candidates.items[0].text.clone()
 }
 
+fn hebing_engine(complete_choices: u32, sentence_choices: u32, prefix_choices: u32) -> Engine {
+    let dictionary =
+        Dictionary::parse("合并\the bing\t16459\n和\the\t800000\n并\tbing\t300000\n").unwrap();
+    let mut learner = WordLearner::default();
+    learner
+        .ngram
+        .record_times(sentence::Context::START, "和", 14);
+    learner
+        .ngram
+        .record_times(sentence::Context::after("和"), "并", 15);
+    for _ in 0..complete_choices {
+        learner.record_choice("hebing", "", "合并");
+    }
+    for _ in 0..sentence_choices {
+        learner.record_choice("hebing", "", "和并");
+    }
+    for _ in 0..prefix_choices {
+        learner.record_choice("hebing", "", "和");
+    }
+    Engine::new(dictionary).with_learner(Box::new(learner))
+}
+
 #[test]
 fn clean_profile_prefers_the_complete_word() {
     let mut engine = engine_with(counted(&[]));
@@ -92,6 +114,97 @@ fn explicit_choice_of_the_whole_result_still_lifts_it() {
     assert_eq!(top(&mut engine, "di'yi'ge"), "的一个");
     // 选择按输入串作用域生效：同一次学习不改变别的输入。
     assert_eq!(top(&mut engine, "deyuansheng"), "德元升");
+}
+
+#[test]
+fn weaker_sentence_choice_does_not_override_a_more_chosen_complete_word() {
+    let mut engine = hebing_engine(30, 5, 0);
+    assert_eq!(top(&mut engine, "hebing"), "合并");
+    assert_eq!(top(&mut engine, "he'bing"), "合并");
+}
+
+#[test]
+fn stronger_sentence_choice_still_overrides_a_complete_word() {
+    let mut engine = hebing_engine(5, 30, 0);
+    assert_eq!(top(&mut engine, "hebing"), "和并");
+    assert_eq!(top(&mut engine, "he'bing"), "和并");
+}
+
+#[test]
+fn an_unselected_complete_word_still_yields_to_an_explicit_sentence_choice() {
+    let mut engine = hebing_engine(0, 1, 0);
+    assert_eq!(top(&mut engine, "hebing"), "和并");
+    assert_eq!(top(&mut engine, "he'bing"), "和并");
+}
+
+#[test]
+fn tied_choices_keep_the_complete_word_protected() {
+    let mut engine = hebing_engine(5, 5, 0);
+    assert_eq!(top(&mut engine, "hebing"), "合并");
+    assert_eq!(top(&mut engine, "he'bing"), "合并");
+}
+
+#[test]
+fn without_any_explicit_choice_the_complete_word_stays_first() {
+    let mut engine = hebing_engine(0, 0, 0);
+    assert_eq!(top(&mut engine, "hebing"), "合并");
+    assert_eq!(top(&mut engine, "he'bing"), "合并");
+}
+
+#[test]
+fn a_highly_chosen_prefix_does_not_protect_an_incomplete_sentence() {
+    let mut engine = hebing_engine(0, 1, 30);
+    assert_eq!(top(&mut engine, "hebing"), "和并");
+    assert_eq!(top(&mut engine, "he'bing"), "和并");
+}
+
+struct PrefersAliyunSplit {
+    first: &'static str,
+}
+
+impl LanguageModel for PrefersAliyunSplit {
+    fn log_prob(&self, previous: Option<&str>, word: &str) -> Option<f64> {
+        match (previous, word) {
+            (None, first) if first == self.first => Some(-1.0),
+            (Some(first), "里") if first == self.first => Some(-1.0),
+            (Some("里"), "晕") => Some(-1.0),
+            _ => Some(-20.0),
+        }
+    }
+}
+
+fn aliyun_engine(first: &'static str) -> Engine {
+    let dictionary = Dictionary::parse(
+        "阿里云\ta li yun\t195\n阿\ta\t10000\n啊\ta\t9000\n里\tli\t10000\n云\tyun\t9000\n晕\tyun\t8000\n",
+    )
+    .unwrap();
+    let mut learner = WordLearner::default();
+    for _ in 0..30 {
+        learner.record_choice("aliyun", "", "阿里云");
+    }
+    for _ in 0..5 {
+        learner.record_choice("aliyun", "", &format!("{first}里晕"));
+    }
+    Engine::new(dictionary)
+        .with_learner(Box::new(learner))
+        .with_language_model(Box::new(PrefersAliyunSplit { first }))
+}
+
+#[test]
+fn old_aliyun_mischoice_does_not_displace_the_more_chosen_complete_word() {
+    for (first, sentence) in [("阿", "阿里晕"), ("啊", "啊里晕")] {
+        let mut engine = aliyun_engine(first);
+        assert_eq!(
+            top(&mut engine, "aliyun"),
+            "阿里云",
+            "{sentence} 只选过 5 次"
+        );
+        assert_eq!(
+            top(&mut engine, "a'li'yun"),
+            "阿里云",
+            "{sentence} 只选过 5 次"
+        );
+    }
 }
 
 #[test]

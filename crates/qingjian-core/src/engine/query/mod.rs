@@ -523,9 +523,11 @@ impl Engine {
         })
     }
 
-    /// 没有**明确选择证据**时，拼字整句不越过覆盖整段读音的完整词；神经分不算个人学习证据。
+    /// 拼字整句只有在同输入下比所有覆盖整段读音的完整词选得更多时，才能越过完整词。
     ///
-    /// 放行条件必须是「用户在本输入串下明确选过这个完整结果」（整句候选、整段分几次选完的合成词）。
+    /// 完整词没有被明确选择过时，整句只要在本输入串下被明确选择过就能放行；两边都有选择时比较
+    /// 同一输入串下的次数，平局仍保护完整词。神经分不算个人学习证据。
+    ///
     /// `Conversion::personal_bonus` 是路径上**逐词**累加的——`的`、`一个` 各自被选过就会 > 0——
     /// 拿它放行等于让高频碎片的个人词频把生造组合顶到完整词前面（`di'yi'ge` 的 `的一个` 抢
     /// `第一个` 首位就是这么来的）。单个词被选过不是「这次输入就要这个组合」的证据。
@@ -538,9 +540,6 @@ impl Engine {
         if conversion.word_count() < 2 || conversion.altered() {
             return false;
         }
-        if self.learner.choice_weight(typed, &conversion.text) > 0 {
-            return false;
-        }
         if items.iter().any(|candidate| {
             candidate.kind == CandidateKind::Chinese
                 && candidate.text == conversion.text
@@ -548,9 +547,15 @@ impl Engine {
         }) {
             return false;
         }
-        items.iter().any(|candidate| {
-            candidate.kind == CandidateKind::Chinese && candidate.syllables.concat() == typed
-        })
+        let conversion_choice = self.learner.choice_weight(typed, &conversion.text);
+        items
+            .iter()
+            .filter(|candidate| {
+                candidate.kind == CandidateKind::Chinese && candidate.syllables.concat() == typed
+            })
+            .map(|candidate| self.learner.choice_weight(typed, &candidate.text))
+            .max()
+            .is_some_and(|complete_choice| conversion_choice <= complete_choice)
     }
 
     /// 跑一次整句转换：主词库 + 用户词（含模糊音与敲错写法，命中的按代价扣分），静态语言模型与个人 n-gram 插值，用户选择次数加分。
