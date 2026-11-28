@@ -294,6 +294,48 @@ pub fn timestamp_forms(now: &Zoned) -> Vec<String> {
     ]
 }
 
+/// 指定本地时刻：三至七段，未指定的时分秒及毫秒为零。
+pub(super) fn moment_of(at: &str, now: &Zoned) -> Option<Zoned> {
+    if at.trim().is_empty() {
+        return Some(now.clone());
+    }
+    let parts: Vec<&str> = at
+        .split(['.', '-', '/', ':', '：', ';', '；'])
+        .map(str::trim)
+        .collect();
+    if !(3..=7).contains(&parts.len())
+        || parts
+            .iter()
+            .any(|part| part.is_empty() || !part.bytes().all(|b| b.is_ascii_digit()))
+    {
+        return None;
+    }
+    let year = parts[0].parse().ok()?;
+    let month = parts[1].parse().ok()?;
+    let day = parts[2].parse().ok()?;
+    let field = |index| {
+        parts
+            .get(index)
+            .map_or(Some(0), |part: &&str| part.parse::<i32>().ok())
+    };
+    let hour = field(3)?;
+    let minute = field(4)?;
+    let second = field(5)?;
+    let millis = field(6)?;
+    if !(0..=23).contains(&hour)
+        || !(0..=59).contains(&minute)
+        || !(0..=59).contains(&second)
+        || !(0..=999).contains(&millis)
+    {
+        return None;
+    }
+    Date::new(year, month, day)
+        .ok()?
+        .at(hour as i8, minute as i8, second as i8, millis * 1_000_000)
+        .to_zoned(now.time_zone().clone())
+        .ok()
+}
+
 /// `xq`：`星期四`、`周四`、`礼拜四`。
 pub fn weekday_forms(now: &Zoned) -> Vec<String> {
     let name = weekday_name(now.weekday());

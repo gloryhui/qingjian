@@ -211,3 +211,26 @@ fn two_page_word_limit_still_drops_extra_words_but_keeps_single_characters() {
         );
     }
 }
+
+#[test]
+fn parameterized_shortcuts_preserve_existing_generation_and_key_routing() {
+    let mut engine = engine();
+    engine.set_input("vts");
+    assert!(!engine.expression_input('1'));
+    assert!(engine.expression_input(';'));
+    engine.set_input("vts;1969.12.31.23.59.59.500");
+    assert!(!texts_of(&engine).is_empty());
+    assert!(engine.expression_input('1'));
+    engine.set_input("vbit;8u;255+1");
+    assert_eq!(texts_of(&engine)[0], "0");
+    engine.set_input("vbase;128;16");
+    assert!(texts_of(&engine).iter().any(|s| s.contains("80")));
+    engine.set_input("vstat;1;2;3");
+    assert!(!texts_of(&engine).is_empty());
+    engine.set_input("vstat;nan;1");
+    assert!(texts_of(&engine).is_empty());
+    engine.set_input("vcol;");
+    assert!(engine.expression_input('#'));
+    engine.set_input("vcol;#ff8800");
+    assert!(!texts_of(&engine).is_empty());
+}

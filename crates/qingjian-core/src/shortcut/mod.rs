@@ -7,9 +7,15 @@
 //!   表达式模式下缓冲区允许数字与运算符，候选不走拼音解析。
 //! - 问字键（缺省 `u`）后跟十六进制码点出那个字符：`u4e00` → 一，`u+1f600` → 😀。模式键本身在 `engine::ModeKeys`。
 
+mod base;
+mod bitwise;
 mod calendar;
+mod color;
 mod evaluator;
+pub(crate) mod modes;
 mod numeral;
+mod occasions;
+mod stat;
 mod uuid_forms;
 
 use jiff::Zoned;
@@ -80,16 +86,21 @@ pub fn expression_char(c: char) -> Option<char> {
 
 /// 表达式键之后整段是 `uuid` / `ts` 时生成的写法；每次调用都生成新值，会话缓存由 Engine 持有。
 pub fn generated_forms(keyword: &str, now: &Zoned) -> Option<Vec<String>> {
-    match keyword {
-        UUID_KEYWORD => Some(uuid_forms()),
-        TIMESTAMP_KEYWORD => Some(timestamp_forms(now)),
+    match modes::parse(keyword)? {
+        modes::Mode::Uuid => Some(uuid_forms()),
+        modes::Mode::Timestamp { at } => Some(
+            calendar::moment_of(at, now).map_or_else(Vec::new, |moment| timestamp_forms(&moment)),
+        ),
         _ => None,
     }
 }
 
 /// 是不是 [`generated_forms`] 认的词。
 pub fn is_generated_keyword(keyword: &str) -> bool {
-    matches!(keyword, UUID_KEYWORD | TIMESTAMP_KEYWORD)
+    matches!(
+        modes::parse(keyword),
+        Some(modes::Mode::Uuid | modes::Mode::Timestamp { .. })
+    )
 }
 
 /// 按输入算快捷候选；不是快捷输入时为空。`expression` 是表达式键；`now` 由调用方给，测试可固定时间。
@@ -98,6 +109,8 @@ pub fn candidates(input: &str, expression: char, now: &Zoned) -> Vec<Candidate> 
         "rq" => date_forms(now),
         "sj" => time_forms(now),
         "xq" => weekday_forms(now),
+        "jq" => occasions::solar_terms(now.date()),
+        "jr" => occasions::festivals(now.date()),
         _ => match input.strip_prefix(expression) {
             Some(body) => expression_forms(body, now),
             None => Vec::new(),
@@ -126,6 +139,30 @@ const AMOUNT_FRACTION_DIGITS: usize = 2;
 
 /// 表达式键之后的部分：一个数出中文数字与金额，四则运算出结果与「算式=结果」。
 fn expression_forms(body: &str, now: &Zoned) -> Vec<String> {
+    if let Some(mode) = modes::parse(body) {
+        return match mode {
+            modes::Mode::Uuid | modes::Mode::Timestamp { .. } => Vec::new(),
+            modes::Mode::Bit { width, body } => {
+                let Some(result) = bitwise::evaluate(body, width) else {
+                    return Vec::new();
+                };
+                let mut forms = result.forms();
+                if let Some(first) = forms.first()
+                    && body.trim() != first
+                {
+                    forms.insert(1, format!("{body}={first}"));
+                }
+                forms
+            }
+            modes::Mode::Base { args } => base::forms(args),
+            modes::Mode::Stat { args } => stat::forms(args),
+            modes::Mode::Color { args } => color::forms(args)
+                .into_iter()
+                .map(|(value, _)| value)
+                .collect(),
+        };
+    }
+
     let mut forms = number_forms(body).unwrap_or_default();
     let dated = input_date_forms(body, now).is_some_and(|date_forms| {
         forms.extend(date_forms);

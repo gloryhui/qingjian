@@ -295,12 +295,12 @@ impl Engine {
     /// `uuid` / `ts` 已经出完整候选时，数字留给候选选择；其余表达式字符仍可继续输入。
     /// `now` 不在这里特殊处理，因此 `vnow+4`、`vnow;-4` 等偏移照常接收数字与符号。
     pub fn expression_input(&self, c: char) -> bool {
-        if !self.expression_mode() || !shortcut::is_expression_char(c) {
+        if !self.expression_mode() {
             return false;
         }
         let text = self.composition.text();
         let body = text.strip_prefix(self.modes().expression).unwrap_or(text);
-        !(c.is_ascii_digit() && shortcut::is_generated_keyword(body))
+        shortcut::modes::accepts_key(body, c).unwrap_or_else(|| shortcut::is_expression_char(c))
     }
 
     /// 英文直输段：缓冲区里有拼音以外的字符（`no-way`），整段原样上屏、不解析拼音。
