@@ -19,6 +19,9 @@ pub struct CommitChain {
 
     /// 这段拼音整段的学习键（按输入串记选择用的全部字母），第一个词上屏前记下。
     buffer_key: String,
+
+    /// 分段选择期间修改过剩余拼音，不再合成整段用户词。
+    buffer_edited: bool,
 }
 
 impl CommitChain {
@@ -65,6 +68,14 @@ impl CommitChain {
         self.buffer_key = key;
     }
 
+    pub fn note_edit(&mut self) {
+        self.buffer_edited = true;
+    }
+
+    pub fn edited(&self) -> bool {
+        self.buffer_edited
+    }
+
     /// 当前这段拼音里已上屏的词，按顺序。
     pub fn buffer_words(&self) -> &[(String, Vec<String>)] {
         &self.buffer_words
@@ -81,12 +92,14 @@ impl CommitChain {
         self.earlier = None;
         self.same_buffer = false;
         self.buffer_words.clear();
+        self.buffer_edited = false;
     }
 
     /// 缓冲区被清空或整段被别的东西吃掉：链不断，但下一个词不算同一段拼音。
     pub fn leave_buffer(&mut self) {
         self.same_buffer = false;
         self.buffer_words.clear();
+        self.buffer_edited = false;
     }
 }
 

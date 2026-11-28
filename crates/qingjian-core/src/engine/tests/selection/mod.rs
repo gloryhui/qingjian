@@ -202,3 +202,29 @@ fn backspace_inside_remaining_pinyin_edits_without_undoing_the_selection() {
     assert!(engine.backspace());
     assert_eq!(engine.composition().typed_text(), "kaifahelima");
 }
+
+#[test]
+fn editing_between_choices_keeps_word_learning_but_skips_combined_phrase() {
+    let mut engine = engine();
+    engine.set_input("kaifazheli");
+    let first = candidate(&engine, "开法");
+    engine.select_candidate(&first);
+    engine.move_cursor_home();
+    engine.move_cursor_right();
+    assert!(engine.backspace());
+    engine.push('z');
+    engine.move_cursor_end();
+    assert_eq!(engine.composition().text(), "zheli");
+    let last = candidate(&engine, "这里");
+    assert_eq!(engine.select_candidate(&last).as_deref(), Some("开法这里"));
+    assert_eq!(engine.learner().choice_weight("kaifa", "开法"), 1);
+    assert_eq!(engine.learner().choice_weight("zheli", "这里"), 1);
+    assert_eq!(engine.learner().choice_weight("kaifazheli", "开法这里"), 0);
+
+    engine.set_input("kaifazheli");
+    let first = candidate(&engine, "开法");
+    engine.select_candidate(&first);
+    let last = candidate(&engine, "这里");
+    assert_eq!(engine.select_candidate(&last).as_deref(), Some("开法这里"));
+    assert_eq!(engine.learner().choice_weight("kaifazheli", "开法这里"), 1);
+}

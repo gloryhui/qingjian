@@ -130,6 +130,14 @@ impl Engine {
         }
     }
 
+    /// 只有分段选择之间实际删除拼音才阻止整段合成，仍保留单词学习。
+    fn note_removed(&mut self, removed: bool) -> bool {
+        if removed && (!self.selected.is_empty() || self.chain.same_buffer()) {
+            self.chain.note_edit();
+        }
+        removed
+    }
+
     /// 壳告知：不在组句时按了退格，删的是应用里刚上屏的文字。从最近一次上屏往前数，一次上屏的字删光了就是「可能选错了」的信号：
     /// 接着重打那段拼音选了别的词，那次记的学习就退回去（见 [`Self::apply_retraction`]）。
     /// 删得比记着的几次上屏加起来还多说明在改别处，全忘掉。
@@ -169,6 +177,9 @@ impl Engine {
     pub fn push(&mut self, c: char) {
         self.clear_generated_forms();
         if self.composition.is_empty() {
+            if self.selected.is_empty() && !self.chain.same_buffer() {
+                self.chain.leave_buffer();
+            }
             // 新一段组句：从这一键起算耗时、翻页与重打
             self.composition_started = Some(Instant::now());
             self.page_turns = 0;
@@ -206,7 +217,8 @@ impl Engine {
             return true;
         }
         self.note_edit();
-        self.composition.backspace()
+        let removed = self.composition.backspace();
+        self.note_removed(removed)
     }
 
     pub fn clear(&mut self) {
@@ -225,7 +237,8 @@ impl Engine {
 
     pub fn delete_forward(&mut self) -> bool {
         self.note_edit();
-        self.composition.delete_forward()
+        let removed = self.composition.delete_forward();
+        self.note_removed(removed)
     }
 
     /// 删掉光标前的一个音节（壳里 ⌥⌫）：全拼按最优切分的最后一个音节连同它后面的 `'`，切不动的尾巴整个删；
@@ -238,7 +251,8 @@ impl Engine {
         let plain =
             self.raw_mode() || self.expression_mode() || self.question_mode() || self.zhuyin;
         let len = unit_len_before(before, self.shuangpin.is_some(), plain);
-        self.composition.delete_before_cursor(len)
+        let removed = self.composition.delete_before_cursor(len);
+        self.note_removed(removed)
     }
 
     /// 光标向左跳过一个音节，遇 `'` 连它一起跳过。光标在开头时返回 `false`。
@@ -265,7 +279,8 @@ impl Engine {
     pub fn delete_to_start(&mut self) -> bool {
         self.note_edit();
         let cursor = self.composition.cursor();
-        self.composition.delete_before_cursor(cursor)
+        let removed = self.composition.delete_before_cursor(cursor);
+        self.note_removed(removed)
     }
 
     pub fn move_cursor_left(&mut self) -> bool {
@@ -353,6 +368,9 @@ impl Engine {
 
     /// 用一段完整拼音替换当前缓冲区，供 CLI 和测试一次性喂入。
     pub fn set_input(&mut self, input: &str) {
+        if !self.selected.is_empty() || !self.chain.same_buffer() {
+            self.chain.leave_buffer();
+        }
         self.selected.clear();
         self.composition.clear();
         for c in input.chars() {

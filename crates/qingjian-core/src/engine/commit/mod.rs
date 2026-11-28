@@ -383,6 +383,9 @@ impl Engine {
     /// 记一次「整段拼音 → 合成词」的选择；选到 [`AUTO_WORD_THRESHOLD_SAME_BUFFER`] 次、词库里没有、
     /// 不超过 [`AUTO_WORD_MAX_CHARS`] 字就造成用户词，下次整段打出来它直接排第一。返回记下的选择，撤销时退回。
     pub(super) fn finish_buffer(&mut self) -> Option<(String, Choice)> {
+        if self.chain.edited() {
+            return None;
+        }
         let words = self.chain.buffer_words();
         if words.len() < 2 {
             return None;
