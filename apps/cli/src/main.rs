@@ -281,6 +281,7 @@ fn build_engine(args: &Args) -> Result<Engine, CliError> {
     }
     engine.set_aux_code_key(config.general.aux_code_key(), config.general.page_keys());
     engine.set_aux_keep_empty(config.general.aux_code_keep_empty);
+    engine.set_aux_weighting(config.general.aux_code_weighting);
     if !args.aux_table.is_empty() {
         let mut tables: Vec<Arc<dyn AuxCodeLookup>> = Vec::new();
         for path in &args.aux_table {

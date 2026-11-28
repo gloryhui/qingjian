@@ -93,6 +93,9 @@ pub struct GeneralConfig {
     /// 关则删空即回纯拼音态。
     pub aux_code_keep_empty: bool,
 
+    /// 辅码匹配项优先，未匹配的中文候选保留（缺省关）。
+    pub aux_code_weighting: bool,
+
     /// 拼音侧方案：`pinyin`（全拼，缺省）/ `xiaohe` / `ziranma` / `microsoft` / `sogou` / `abc` / `xiaolang` / `shoudao` / `zhuyin`
     /// / `none`（关，只用形码），见 [`Scheme`]。用不认识的写法时按全拼并警告。
     /// 缺省是空串：文件里没写这一项时要去看旧键，见 [`Self::scheme`]。
@@ -151,6 +154,7 @@ impl Default for GeneralConfig {
             aux_code_key: qingjian_core::DEFAULT_AUX_CODE_KEY.to_string(),
             aux_code_show: false,
             aux_code_keep_empty: true,
+            aux_code_weighting: false,
             scheme: String::new(),
             shuangpin_raw_preedit: false,
             wubi: String::new(),
@@ -325,6 +329,7 @@ mod tests {
     #[test]
     fn aux_code_keep_empty_defaults_on() {
         assert!(GeneralConfig::default().aux_code_keep_empty);
+        assert!(!GeneralConfig::default().aux_code_weighting);
     }
 
     #[test]

@@ -207,6 +207,8 @@ impl Router {
             .set_aux_code_key(config.general.aux_code_key(), config.general.page_keys());
         self.engine
             .set_aux_keep_empty(config.general.aux_code_keep_empty);
+        self.engine
+            .set_aux_weighting(config.general.aux_code_weighting);
         self.engine.set_aux_enabled(config.aux_code.enabled);
         self.engine.set_aux_show(config.general.aux_code_show);
         self.engine.set_chinese_first(config.general.chinese_first);

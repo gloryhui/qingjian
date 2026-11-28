@@ -311,6 +311,9 @@ pub struct Engine {
     /// 辅码态（`;` 仍在、候选全回），空码段再按一次退格才退出；关 = 删空即回拼音态。
     aux_keep_empty: bool,
 
+    /// 辅码只调整候选顺序，不隐藏未匹配的中文词。
+    aux_weighting: bool,
+
     /// 辅码码表，壳按用户目录 `codes/` 与配置装配；空表示没装码表（辅码态筛不出任何词）。
     aux_codes: Vec<Arc<dyn AuxCodeLookup>>,
 
@@ -481,6 +484,7 @@ impl Engine {
             aux_show: false,
             aux_code_key: DEFAULT_AUX_CODE_KEY,
             aux_keep_empty: true,
+            aux_weighting: false,
             aux_codes: Vec::new(),
             traditional: false,
             opencc: None,

@@ -66,6 +66,11 @@ impl Engine {
         self.aux_keep_empty = keep;
     }
 
+    /// 开启辅码排序模式：匹配项优先，未匹配中文词仍可选择。
+    pub fn set_aux_weighting(&mut self, enabled: bool) {
+        self.aux_weighting = enabled;
+    }
+
     /// 换辅码总开关（配置项 `[aux_code] enabled`，缺省关）。关掉时辅码整线关：触发键不进辅码态，
     /// 纯拼音态也不逐候查首条码；开着但没有码表（`aux_codes` 为空）同样不进辅码态。
     pub fn set_aux_enabled(&mut self, enabled: bool) {

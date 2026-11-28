@@ -120,7 +120,7 @@ fn user_list(settings: &Settings, context: &mut ViewContext<Settings>) -> View {
 pub(crate) fn view(settings: &Settings, context: &mut ViewContext<Settings>) -> View {
     let body = StackPanel::new().spacing(12.0).children([
         note(
-            "拼音打完之后敲触发键进辅码态，再敲码表里的字母把候选缩到这些码上；码表没覆盖的词在辅码态不出现。改完自动生效。",
+            "拼音打完之后敲触发键进辅码态，再敲码表里的字母把候选缩到这些码上；默认隐藏未匹配的词。改完自动生效。",
         ),
         field(
             "启用辅码",
@@ -140,6 +140,13 @@ pub(crate) fn view(settings: &Settings, context: &mut ViewContext<Settings>) -> 
             ToggleSwitch::new()
                 .is_on(settings.config.general.aux_code_show)
                 .on_toggled(context.callback(Message::AuxCodeShow)),
+        ),
+        field(
+            "辅码仅调整顺序",
+            "保留未匹配的中文候选。",
+            ToggleSwitch::new()
+                .is_on(settings.config.general.aux_code_weighting)
+                .on_toggled(context.callback(Message::AuxCodeWeighting)),
         ),
         field(
             "码删空后保持辅码",

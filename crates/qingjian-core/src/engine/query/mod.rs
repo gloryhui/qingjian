@@ -16,7 +16,7 @@ use crate::parser::{self, ParseError, Segmentation};
 use crate::ranking::{self, Scored};
 use crate::sentence::{self, Conversion};
 use qingjian_dictionary::Match;
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::time::{Duration, Instant};
 
 mod code;
@@ -313,7 +313,7 @@ impl Engine {
         );
         // 辅码态：词库候选按码段**反向**过滤（逐个问「有没有以码段开头的码」），无码词直接隐藏；
         // 命中的按「完全匹配码 > 码长降序 > 原词频序」重排（stable sort 保住 rank 排好的原序）。
-        // 码段为空（刚敲下触发键）时不过滤，候选与纯拼音态一模一样。
+        // 码段为空（刚敲下触发键）时不过滤；显式开启排序模式时未匹配中文词排在命中项后。
         let aux_code = self.aux_filter();
         let mut items: Vec<Candidate> = Vec::with_capacity(scored.len());
         match aux_code {
@@ -341,9 +341,19 @@ impl Engine {
                         .then_with(|| b.1.len().cmp(&a.1.len()))
                 });
                 items.extend(
-                    kept.into_iter()
-                        .map(|(index, hit)| chinese_candidate(&scored[index], Some(hit))),
+                    kept.iter()
+                        .map(|&(index, hit)| chinese_candidate(&scored[index], Some(hit))),
                 );
+                if self.aux_weighting {
+                    let matched: HashSet<_> = kept.into_iter().map(|(index, _)| index).collect();
+                    items.extend(
+                        scored
+                            .iter()
+                            .enumerate()
+                            .filter(|(index, _)| !matched.contains(index))
+                            .map(|(_, item)| chinese_candidate(item, None)),
+                    );
+                }
             }
         }
         // 附加候选（英文尾段与补全、快捷、整句、emoji）都没有码：辅码筛词时一律不出

@@ -462,3 +462,21 @@ fn the_input_log_records_the_trigger_and_the_code() {
     assert_eq!(commit.scope, "kaifa");
     assert_eq!(commit.pinyin, "kai'fa");
 }
+
+#[test]
+fn weighting_keeps_unmatched_chinese_candidates_after_matches() {
+    let mut engine = aux_engine();
+    engine.set_input("kaifa");
+    engine.enter_aux();
+    engine.push_aux_code('k');
+    engine.push_aux_code('h');
+    assert_eq!(candidates(&engine), ["开"]);
+    engine.set_aux_weighting(true);
+    let weighted = candidates(&engine);
+    assert_eq!(weighted.first().map(String::as_str), Some("开"));
+    assert!(weighted.contains(&"开发".to_owned()));
+    engine.push_aux_code('z');
+    assert!(candidates(&engine).contains(&"开发".to_owned()));
+    engine.set_aux_weighting(false);
+    assert!(candidates(&engine).is_empty());
+}

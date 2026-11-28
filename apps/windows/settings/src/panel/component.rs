@@ -223,6 +223,7 @@ impl Component for Settings {
             Message::AuxCodeEnabled(on) => self.save("aux_code", "enabled", on),
             Message::AuxCodeShow(on) => self.save("general", "aux_code_show", on),
             Message::AuxCodeKeepEmpty(on) => self.save("general", "aux_code_keep_empty", on),
+            Message::AuxCodeWeighting(on) => self.save("general", "aux_code_weighting", on),
             Message::AuxRecordStart => self.recorder = self.recorder.waiting(),
             Message::AuxRecordCancel => self.recorder = Recorder::Idle,
             Message::AuxRecorded(text) => aux_code::record_key(self, &text),
