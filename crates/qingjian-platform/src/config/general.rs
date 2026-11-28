@@ -56,6 +56,12 @@ pub struct GeneralConfig {
     /// 普通中文和英文候选中是否插入对应的 Emoji；缺省关闭。
     pub emoji_candidates: bool,
 
+    /// 日期快捷候选是否整组置顶。
+    pub calendar_shortcuts_first: bool,
+
+    /// macOS 菜单栏中英状态项是否显示。
+    pub menubar_indicator: bool,
+
     /// 繁体输出模式。
     pub traditional: bool,
     /// 中文模式下中英混输时中文候选总排在英文词前面。缺省关：拼音不像话的输入（`hello`）英文词排第一，
@@ -134,6 +140,8 @@ impl Default for GeneralConfig {
             preedit: PreeditMode::default(),
             english_candidates: true,
             emoji_candidates: false,
+            calendar_shortcuts_first: false,
+            menubar_indicator: true,
             traditional: false,
             chinese_first: false,
             shift_letter: ShiftLetter::default(),

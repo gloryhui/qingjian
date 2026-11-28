@@ -290,6 +290,9 @@ pub struct Engine {
     /// 是否把 emoji 插入普通候选；缺省关闭，表仍可预先加载。
     emoji_candidates: bool,
 
+    /// 日期快捷候选是否整组置顶，默认关闭。
+    calendar_shortcuts_first: bool,
+
     /// 辅码态：`None` 是拼音态，`Some` 是辅码态（空串 = 刚敲下触发键、码段还没开始）。
     /// 码段不进 `composition`：它与拼音分段记账、分段画（见 [`AuxSegment`]）。
     aux_code: Option<String>,
@@ -472,6 +475,7 @@ impl Engine {
             phonetic: true,
             emoji: None,
             emoji_candidates: false,
+            calendar_shortcuts_first: false,
             aux_code: None,
             aux_enabled: false,
             aux_show: false,

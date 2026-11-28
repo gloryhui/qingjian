@@ -3,7 +3,7 @@
 //! 输入源图标（Info.plist 的 tsInputMethodIconFileKey）没法动态换，所以自己放一个 NSStatusItem。
 //! 中英模式在切模式那一刻刷一次；Caps Lock 的变化不会作为按键送到输入法，用一个定时器轮询系统状态刷新 ⇪ 标记。
 //!
-//! 状态项一旦创建就**不再隐藏**：`setVisible(false)` 再 `setVisible(true)` 会把它重新排到菜单栏最左边，用户 ⌘ 拖到输入法图标旁的位置就丢了
+//! 状态项一旦创建，焦点变化时不隐藏（用户主动关闭时除外）：`setVisible(false)` 再 `setVisible(true)` 会把它重新排到菜单栏最左边，用户 ⌘ 拖到输入法图标旁的位置就丢了
 //! （固定 autosave 名也保不住），而焦点每进出一次输入框 IMK 就 deactivate / activate 一轮。
 //! 停用时改成收成零宽、清空标题，并且延迟 [`COLLAPSE_DELAY`] 再收：焦点只是在输入框之间挪的话，半秒内就会再次激活，根本收不下去；
 //! 真换到别的输入法才收起来，切回来再展开，位置一直在。
@@ -35,6 +35,9 @@ pub struct ModeIndicator {
     /// 正展开着（输入法激活中）。收起时不刷新标题。
     shown: bool,
 
+    /// 是否由用户启用状态项。
+    enabled: bool,
+
     /// 上次显示的 (中英模式, Caps Lock)，避免每次轮询都重设标题。
     last: Option<(bool, bool)>,
 
@@ -54,9 +57,19 @@ impl ModeIndicator {
             timer: None,
             collapse_timer: None,
             shown: false,
+            enabled: true,
             last: None,
             cloud: false,
             mtm,
+        }
+    }
+
+    /// 仅显式设置关闭时隐藏状态项，焦点变化仍沿用零宽收起。
+    pub fn set_enabled(&mut self, enabled: bool) {
+        if self.enabled != enabled {
+            self.enabled = enabled;
+            self.item.setVisible(enabled);
+            self.last = None;
         }
     }
 

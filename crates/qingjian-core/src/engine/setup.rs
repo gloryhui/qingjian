@@ -240,6 +240,11 @@ impl Engine {
         self.emoji_candidates = enabled;
     }
 
+    /// 显式打开日期快捷候选优先显示。
+    pub fn set_calendar_shortcuts_first(&mut self, enabled: bool) {
+        self.calendar_shortcuts_first = enabled;
+    }
+
     pub fn with_fuzzy(mut self, rules: FuzzyRules) -> Self {
         self.fuzzy = rules;
         self

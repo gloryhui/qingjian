@@ -216,6 +216,13 @@ impl Host {
             (Setting::HorizontalGrid, SettingValue::Bool(on)) => {
                 self.settings.set_bool("general", "horizontal_grid", on);
             }
+            (Setting::CalendarShortcutsFirst, SettingValue::Bool(on)) => {
+                self.settings
+                    .set_bool("general", "calendar_shortcuts_first", on);
+            }
+            (Setting::MenubarIndicator, SettingValue::Bool(on)) => {
+                self.settings.set_bool("general", "menubar_indicator", on);
+            }
             (Setting::EmojiCandidates, SettingValue::Bool(on)) => {
                 self.settings.set_bool("general", "emoji_candidates", on);
             }

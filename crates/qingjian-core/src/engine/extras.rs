@@ -80,6 +80,10 @@ impl Engine {
         if shortcuts.is_empty() {
             return;
         }
+        if self.calendar_shortcuts_first && matches!(scope, "rq" | "sj" | "xq" | "jq" | "jr") {
+            items.splice(..0, shortcuts);
+            return;
+        }
         let mut shortcuts = shortcuts;
         let tail = if shortcuts.len() > INLINE_SHORTCUTS {
             shortcuts.split_off(INLINE_SHORTCUTS)

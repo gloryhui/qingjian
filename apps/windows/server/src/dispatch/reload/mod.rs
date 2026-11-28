@@ -196,6 +196,8 @@ impl Router {
         self.engine.set_fuzzy(config.fuzzy.clone());
         self.engine
             .set_emoji_candidates(config.general.emoji_candidates);
+        self.engine
+            .set_calendar_shortcuts_first(config.general.calendar_shortcuts_first);
         // 拼音侧与形码侧一起装配（双拼 / 注音 / 混输都在里面）
         self.reload_code_table(config.general.scheme(), config.general.wubi());
         self.engine.set_traditional_mode(config.general.traditional);

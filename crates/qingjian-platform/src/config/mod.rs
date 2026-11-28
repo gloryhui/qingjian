@@ -244,6 +244,8 @@ preedit = "both"
     r#"
 # 普通中文与英文候选中是否显示对应的 Emoji；缺省关闭，打开后 Emoji 紧随对应词
 emoji_candidates = false
+calendar_shortcuts_first = false
+menubar_indicator = true
 # 繁体输出模式。开启后上屏繁体，不影响词库和个人词频的简体记录。
 traditional = false
 # 中文模式下整段输入是英文词时（hello / key）是否让中文候选排第一、英文词第二；缺省 false：拼音不像话的输入英文词排第一

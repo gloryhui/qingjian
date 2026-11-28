@@ -19,7 +19,10 @@ impl Engine {
                 let single = matches!(candidate.kind, CandidateKind::Chinese | CandidateKind::Code)
                     && candidate.text.chars().count() == 1;
                 let keep = position < limit || single || candidate.kind == CandidateKind::Shortcut;
-                position += 1;
+                // 显式日历置顶时，生成项不占普通词语配额，否则一长串节气会挤掉全部普通词。
+                if !self.calendar_shortcuts_first || candidate.kind != CandidateKind::Shortcut {
+                    position += 1;
+                }
                 keep
             });
         }

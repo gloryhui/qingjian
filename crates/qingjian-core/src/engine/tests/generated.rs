@@ -234,3 +234,16 @@ fn parameterized_shortcuts_preserve_existing_generation_and_key_routing() {
     engine.set_input("vcol;#ff8800");
     assert!(!texts_of(&engine).is_empty());
 }
+
+#[test]
+fn calendar_priority_is_opt_in_and_preserves_word_candidates() {
+    let mut engine = Engine::new(Dictionary::parse("日期\tri qi\t10000\n").unwrap());
+    engine.set_input("rq");
+    let normal = engine.query().unwrap().candidates.items;
+    assert_eq!(normal[0].text, "日期");
+    engine.set_calendar_shortcuts_first(true);
+    engine.set_word_candidate_limit(Some(2));
+    let first = engine.query().unwrap().candidates.items;
+    assert_eq!(first[0].kind, CandidateKind::Shortcut);
+    assert!(first.iter().any(|c| c.text == "日期"));
+}

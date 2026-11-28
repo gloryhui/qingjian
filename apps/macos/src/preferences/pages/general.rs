@@ -34,6 +34,10 @@ pub struct GeneralPage {
     /// 中英混输时中文候选排在英文词前。
     chinese_first: Retained<NSButton>,
 
+    calendar_shortcuts_first: Retained<NSButton>,
+
+    menubar_indicator: Retained<NSButton>,
+
     /// 中文模式下 Shift+字母进组句。
     shift_letter: Retained<NSButton>,
 
@@ -157,6 +161,16 @@ impl GeneralPage {
             mtm,
             "默认勾选：大写字母进拼音缓冲区、按小写参与匹配，Cpan 与 cpan 一样能出「C盘」；回车原样上屏时保留大写。取消勾选后临时打英文：拼音先上屏，大写字母原样交给应用。",
         );
+        let calendar_shortcuts_first = checkbox(
+            mtm,
+            "日期快捷候选优先",
+            Setting::CalendarShortcutsFirst,
+            target,
+        );
+        row_checkbox(layout, &calendar_shortcuts_first);
+        let menubar_indicator =
+            checkbox(mtm, "显示菜单栏中英状态", Setting::MenubarIndicator, target);
+        row_checkbox(layout, &menubar_indicator);
         Self {
             learning_language,
             page_size,
@@ -165,6 +179,8 @@ impl GeneralPage {
             shuangpin_raw_preedit,
             traditional,
             chinese_first,
+            calendar_shortcuts_first,
+            menubar_indicator,
             shift_letter,
             languages: languages.to_vec(),
             punctuation,
@@ -197,6 +213,11 @@ impl GeneralPage {
                     .unwrap_or(0),
             ),
         );
+        set_checked(
+            &self.calendar_shortcuts_first,
+            general.calendar_shortcuts_first,
+        );
+        set_checked(&self.menubar_indicator, general.menubar_indicator);
         set_checked(&self.wubi, general.wubi());
         set_checked(&self.shuangpin_raw_preedit, general.shuangpin_raw_preedit);
         self.shuangpin_raw_preedit

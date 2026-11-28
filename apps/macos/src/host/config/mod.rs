@@ -22,6 +22,8 @@ impl Host {
         self.engine.set_fuzzy(config.fuzzy.clone());
         self.engine
             .set_emoji_candidates(config.general.emoji_candidates);
+        self.engine
+            .set_calendar_shortcuts_first(config.general.calendar_shortcuts_first);
         self.engine.set_traditional_mode(config.general.traditional);
         self.engine
             .set_full_width_punctuation(config.general.full_width_punctuation);
@@ -111,6 +113,7 @@ impl Host {
             self.applied_model = Some(config.model.clone());
         }
         let cloud_active = self.engine.prediction_enabled();
+        self.indicator.set_enabled(config.general.menubar_indicator);
         self.indicator.set_cloud(cloud_active);
         self.indicator.update(self.mode.english());
         self.menu.sync(&config, cloud_active, self.settings.error());

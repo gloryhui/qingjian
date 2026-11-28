@@ -122,6 +122,12 @@ pub enum Setting {
     /// `[general] emoji_candidates`，勾选框：普通候选中显示 Emoji。
     EmojiCandidates,
 
+    /// `[general] calendar_shortcuts_first`。
+    CalendarShortcutsFirst,
+
+    /// `[general] menubar_indicator`。
+    MenubarIndicator,
+
     /// `[general] shift_letter`，勾选框：中文模式下 Shift+字母进组句（勾上是 compose，否则 passthrough）。
     ShiftLetter,
 
@@ -216,6 +222,8 @@ impl Setting {
             Self::ShiftLetter => 50,
             Self::HorizontalGrid => 51,
             Self::EmojiCandidates => 57,
+            Self::CalendarShortcutsFirst => 58,
+            Self::MenubarIndicator => 59,
             Self::TranslationKeys => 15,
             Self::TranslationSecondKeys => 16,
             Self::TranslateSelectionKeys => 17,
@@ -281,6 +289,8 @@ impl Setting {
             50 => Self::ShiftLetter,
             51 => Self::HorizontalGrid,
             57 => Self::EmojiCandidates,
+            58 => Self::CalendarShortcutsFirst,
+            59 => Self::MenubarIndicator,
             15 => Self::TranslationKeys,
             16 => Self::TranslationSecondKeys,
             17 => Self::TranslateSelectionKeys,
@@ -379,6 +389,8 @@ mod tests {
             Setting::ShiftLetter,
             Setting::HorizontalGrid,
             Setting::EmojiCandidates,
+            Setting::CalendarShortcutsFirst,
+            Setting::MenubarIndicator,
             Setting::ClearInputLog,
             Setting::TestCloud,
             Setting::OpenWebsite,
