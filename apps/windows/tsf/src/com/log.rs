@@ -59,3 +59,14 @@ fn dir() -> Option<PathBuf> {
 fn day_number(t: &SYSTEMTIME) -> u32 {
     daily::days_from_civil(i64::from(t.wYear), u32::from(t.wMonth), u32::from(t.wDay))
 }
+
+/// TSF 诊断仅记录键的类别，避免由键码或正文还原输入内容。
+pub(crate) fn key_category(character: Option<char>) -> &'static str {
+    match character.filter(|c| !c.is_control()) {
+        Some(c) if c.is_alphabetic() => "letter",
+        Some(c) if c.is_numeric() => "digit",
+        Some(c) if c.is_whitespace() => "space",
+        Some(_) => "symbol",
+        None => "function",
+    }
+}

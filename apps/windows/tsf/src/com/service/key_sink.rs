@@ -15,7 +15,7 @@ use crate::client::KeyReply;
 use crate::com::composition::preedit_string;
 use crate::com::key::event::{digit_key, is_edit, is_letter, is_mode_letter, is_nav, to_key_event};
 use crate::com::key::preserved;
-use crate::com::log::log;
+use crate::com::log::{key_category, log};
 
 impl ITfKeyEventSink_Impl for TextService_Impl {
     /// 失焦：把敲了一半的拼音原样落定（对应 macOS 的 `commitComposition`）。焦点本身交给
@@ -154,8 +154,8 @@ impl TextService_Impl {
             let eat = eats_without_server(&event);
             if eat {
                 log(&format!(
-                    "没连上 Server，吃掉 vk={} char={:?}",
-                    event.virtual_key, event.character
+                    "没连上 Server，吃掉 {}",
+                    key_category(event.character)
                 ));
             }
             return eat;
@@ -192,15 +192,15 @@ impl TextService_Impl {
                     let consumed = matches!(response.outcome, KeyOutcome::Consumed);
                     let m = event.modifiers;
                     log(&format!(
-                        "收键 vk={} ctrl={} alt={} shift={} caps={} en={} char={:?} candidates={} preedit={preedit:?} consumed={consumed}",
-                        event.virtual_key,
+                        "收键 {} ctrl={} alt={} shift={} caps={} en={} candidates={} preedit_len={} consumed={consumed}",
+                        key_category(event.character),
                         m.ctrl,
                         m.alt,
                         m.shift,
                         m.caps,
                         m.english_mode,
-                        event.character,
-                        response.frame.candidates.items.len()
+                        response.frame.candidates.items.len(),
+                        preedit.chars().count()
                     ));
                     Next::Document {
                         commit: response.commit,

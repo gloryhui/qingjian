@@ -57,11 +57,17 @@ impl TextService_Impl {
         }
         self.shared.end_composing();
         let Some(context) = self.shared.last_context() else {
-            log(&format!("失焦上屏没有上下文，丢弃: {text:?}"));
+            log(&format!(
+                "失焦上屏没有上下文，丢弃 {} 字",
+                text.as_deref().map_or(0, |t| t.chars().count())
+            ));
             self.shared.reset();
             return;
         };
-        log(&format!("失焦上屏: {text:?}"));
+        log(&format!(
+            "失焦上屏: {} 字",
+            text.as_deref().map_or(0, |t| t.chars().count())
+        ));
         let requested = request_update(
             &context,
             self.client_id.get(),
@@ -93,7 +99,9 @@ impl TextService_Impl {
         }
         let Ok(context) = pic.ok() else {
             log(&format!(
-                "无上下文，丢弃更新: commit={commit:?} preedit={preedit:?}"
+                "无上下文，丢弃更新: commit_len={} preedit_len={}",
+                commit.as_deref().map_or(0, |t| t.chars().count()),
+                preedit.chars().count()
             ));
             return;
         };

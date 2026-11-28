@@ -507,9 +507,7 @@ impl Config {
             source: Box::new(source),
         })?;
         // 分节不存在时先建成标准表，否则 toml_edit 会写成顶层的行内表 `predict = { enabled = true }`
-        if !document.get(section).is_some_and(|item| item.is_table()) {
-            document[section] = toml_edit::table();
-        }
+        ensure_section_table(&mut document, section);
         document[section][key] = toml_edit::value(value);
         // 写临时文件再改名：输入法进程随时可能被杀，不能留半个配置文件
         write_file(path, &document.to_string())
@@ -537,9 +535,7 @@ impl Config {
             path: path.to_owned(),
             source: Box::new(source),
         })?;
-        if !document.get(section).is_some_and(|item| item.is_table()) {
-            document[section] = toml_edit::table();
-        }
+        ensure_section_table(&mut document, section);
         let mut array = toml_edit::Array::new();
         for value in values {
             array.push(value.as_ref());
@@ -615,6 +611,24 @@ fn write_file(path: &Path, text: &str) -> Result<(), ConfigError> {
         path: path.to_owned(),
         source,
     })
+}
+
+/// 行内表也是有效配置分节，转成标准表时保留原有键值。
+fn ensure_section_table(document: &mut DocumentMut, section: &str) {
+    if let Some(item) = document
+        .get_mut(section)
+        .filter(|item| item.is_inline_table())
+    {
+        if let Ok(table) = std::mem::take(item).into_table() {
+            *item = toml_edit::Item::Table(table);
+        }
+        if let Some(mut key) = document.as_table_mut().key_mut(section) {
+            key.leaf_decor_mut().clear();
+        }
+    }
+    if !document.get(section).is_some_and(|item| item.is_table()) {
+        document[section] = toml_edit::table();
+    }
 }
 
 #[cfg(test)]

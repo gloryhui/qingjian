@@ -388,3 +388,5 @@ Unix socket 用共享长度前缀与 Frame（当前公共版本 7，与 `PROTOCO
 - macOS 定时监视用户词库的路径、mtime 与长度；设置窗口在点击别处、失焦、关闭时结束字段编辑，关闭仍保留 Accessory，候选显示仍做 unhide 恢复。
 - postinstall 在登录用户缓存目录清理 IntlDataCache 后，仍按“等旧进程退出 → open -g → 注册”启动；测试身份由模板替换保持独立。
 - Metal 创建前检查 residency set 支持，缺失时回退 CPU/F32；字体加载跳过无法栅格化的脚本文字轮廓，保留 emoji 位图并补宋体兜底。
+
+2026-11-29 回移：设置写入标准表前保留行内表已有键；Windows TSF 诊断仅记键类别及长度，修饰键数字限制在本页；macOS 行内拼音使用显式属性样式，独显零宽占位与清空沿用原路径。

@@ -68,7 +68,7 @@ impl Router {
     fn candidate_on_page(&self, digit: usize) -> Option<Candidate> {
         let page_size = self.config.page_size;
         let page = self.highlight / page_size;
-        let index = page * page_size + digit.checked_sub(1)?;
+        let index = page * page_size + page_slot(digit, page_size)?;
         self.layout_candidate(index)
     }
 
@@ -80,5 +80,23 @@ impl Router {
         };
         self.engine.annotate(&mut list);
         list.items.pop()
+    }
+}
+
+/// 超出本页的数字不能选择下一页的候选。
+fn page_slot(digit: usize, page_size: usize) -> Option<usize> {
+    (1..=page_size).contains(&digit).then(|| digit - 1)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::page_slot;
+
+    #[test]
+    fn digits_are_limited_to_the_visible_page() {
+        assert_eq!(page_slot(1, 5), Some(0));
+        assert_eq!(page_slot(5, 5), Some(4));
+        assert_eq!(page_slot(0, 5), None);
+        assert_eq!(page_slot(6, 5), None);
     }
 }

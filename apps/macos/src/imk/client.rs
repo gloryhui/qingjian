@@ -5,7 +5,10 @@
 use objc2::msg_send;
 use objc2::rc::Retained;
 use objc2::runtime::AnyObject;
-use objc2_foundation::{NSAttributedString, NSDictionary, NSNotFound, NSRange, NSRect, NSString};
+use objc2_app_kit::{NSColor, NSUnderlineColorAttributeName, NSUnderlineStyleAttributeName};
+use objc2_foundation::{
+    NSAttributedString, NSDictionary, NSNotFound, NSNumber, NSRange, NSRect, NSString,
+};
 use qingjian_core::SurroundingText;
 
 /// `{NSNotFound, 0}`：不替换任何已有文本，插到当前位置。
@@ -31,12 +34,19 @@ impl<'a> TextClient<'a> {
         let string = NSString::from_str(text);
         let cursor = NSRange::new(cursor.min(text.chars().count()), 0);
         unsafe {
-            let _: () = msg_send![
-                self.object,
-                setMarkedText: &*string,
-                selectionRange: cursor,
-                replacementRange: NO_REPLACEMENT
-            ];
+            // 清空及独显占位保留原有 IMK 调用形式。
+            if text.is_empty() || text == "\u{200b}" {
+                let _: () = msg_send![self.object, setMarkedText: &*string, selectionRange: cursor, replacementRange: NO_REPLACEMENT];
+            } else {
+                let style = NSNumber::new_i32(0);
+                let color = NSColor::colorWithDeviceRed_green_blue_alpha(0.0, 0.0, 0.0, 0.0);
+                let attributes = NSDictionary::from_slices(
+                    &[NSUnderlineStyleAttributeName, NSUnderlineColorAttributeName],
+                    &[&*style as &AnyObject, &*color],
+                );
+                let marked = NSAttributedString::new_with_attributes(&string, &attributes);
+                let _: () = msg_send![self.object, setMarkedText: &*marked, selectionRange: cursor, replacementRange: NO_REPLACEMENT];
+            }
         }
     }
 

@@ -275,3 +275,39 @@ fn missing_file_is_default() {
     let _ = std::fs::remove_file(&path);
     assert_eq!(Config::load(&path).unwrap(), Config::default());
 }
+
+#[test]
+fn setters_keep_other_keys_in_inline_sections() {
+    let path = std::env::temp_dir().join("qingjian-inline-section-regression.toml");
+    std::fs::write(
+        &path,
+        "fuzzy = { z_zh = true, n_l = true }\ndictionaries = { disabled = [\"old\"] }\n",
+    )
+    .unwrap();
+    Config::set_bool(&path, "fuzzy", "an_ang", true).unwrap();
+    Config::set_array(&path, "dictionaries", "domains", &["idioms"]).unwrap();
+    let text = std::fs::read_to_string(&path).unwrap();
+    let doc: toml_edit::DocumentMut = text.parse().unwrap();
+    assert_eq!(doc["fuzzy"]["z_zh"].as_bool(), Some(true));
+    assert_eq!(doc["fuzzy"]["n_l"].as_bool(), Some(true));
+    assert_eq!(doc["fuzzy"]["an_ang"].as_bool(), Some(true));
+    assert_eq!(
+        doc["dictionaries"]["disabled"]
+            .as_array()
+            .unwrap()
+            .get(0)
+            .unwrap()
+            .as_str(),
+        Some("old")
+    );
+    assert_eq!(
+        doc["dictionaries"]["domains"]
+            .as_array()
+            .unwrap()
+            .get(0)
+            .unwrap()
+            .as_str(),
+        Some("idioms")
+    );
+    let _ = std::fs::remove_file(&path);
+}
