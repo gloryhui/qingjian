@@ -3,8 +3,6 @@
 //! 只做两件事：把按键翻译成 Engine 的调用，把 Engine 返回的候选交给候选窗口。
 //! **这里不允许出现排序、词库或翻译逻辑。** 会话状态（候选、高亮、页码）在 [`crate::host::Session`]。
 
-use std::cell::Cell;
-
 use objc2::rc::{Allocated, Retained};
 use objc2::runtime::AnyObject;
 use objc2::{DefinedClass, define_class, msg_send, sel};
@@ -14,6 +12,7 @@ use objc2_input_method_kit::{IMKInputController, IMKServer};
 use qingjian_platform::Modifiers;
 
 use self::route::Route;
+use self::state::ControllerState;
 use super::{TextClient, catch_panic, recover_from_panic};
 use crate::host;
 use crate::menubar;
@@ -24,6 +23,7 @@ mod display;
 mod marked_text;
 mod mode;
 mod route;
+mod state;
 mod text;
 mod translate;
 
@@ -44,8 +44,7 @@ define_class!(
     #[unsafe(super(IMKInputController))]
     // 名字要和 Info.plist 的 InputMethodServerControllerClass 一致
     #[name = "QingjianInputController"]
-    // true 表示本次激活尚未记录首个 KeyDown 的路由。
-    #[ivars = Cell<bool>]
+    #[ivars = ControllerState]
     pub struct QingjianInputController;
 
     impl QingjianInputController {
@@ -64,7 +63,7 @@ define_class!(
             client: Option<&AnyObject>,
         ) -> Option<Retained<Self>> {
             tracing::info!("新建输入会话");
-            let this = this.set_ivars(Cell::new(true));
+            let this = this.set_ivars(ControllerState::new());
             unsafe { msg_send![super(this), initWithServer: server, delegate: delegate, client: client] }
         }
 
@@ -140,7 +139,7 @@ define_class!(
         #[unsafe(method(activateServer:))]
         fn activate_server(&self, sender: Option<&AnyObject>) {
             let done = catch_panic("activateServer", || {
-                self.ivars().set(true);
+                self.ivars().reset();
                 // 用户要往 [apps] 里加应用时，从这条日志抄 bundle identifier
                 let bundle = sender.and_then(|s| TextClient::new(s).bundle_identifier());
                 host::with(|h| {
@@ -265,7 +264,7 @@ impl QingjianInputController {
     /// 英文 KeyDown 只作废修饰键单击并放行；中文模式才识别应用、快捷键与文本。
     fn dispatch_event(&self, event: &NSEvent, client: TextClient<'_>) -> bool {
         if event.r#type() == NSEventType::KeyDown {
-            let first_key = self.ivars().replace(false);
+            let first_key = self.ivars().first_key.replace(false);
             // 先用系统给这次 KeyDown 的修饰标志消解待定单击；不读取字符。
             // Shift 抬起回调可能先于组合键 KeyDown 到达，仍带 Shift 的 KeyDown 必须作废那次切换。
             let flags = event.modifierFlags();
@@ -299,6 +298,7 @@ impl QingjianInputController {
             if host::with(|h| Route::key_down(&h.mode)).unwrap_or(Route::Passthrough)
                 == Route::Passthrough
             {
+                self.ivars().reset_backspace();
                 return false;
             }
         }
@@ -312,6 +312,7 @@ impl QingjianInputController {
             NSEventType::LeftMouseDown
             | NSEventType::RightMouseDown
             | NSEventType::OtherMouseDown => {
+                self.ivars().reset_backspace();
                 self.commit_raw(client);
                 return false;
             }
@@ -332,6 +333,9 @@ impl QingjianInputController {
             control,
             command,
         };
+        if key != 51 || !pressed.is_empty() || !event.isARepeat() {
+            self.ivars().reset_backspace();
+        }
         // 提示在显示：敲任何键先收掉，键照常处理
         host::with(|h| h.clear_notice());
         let reviewing = host::with(|h| h.translation.is_some()).unwrap_or(false);
@@ -348,6 +352,13 @@ impl QingjianInputController {
         // 以前在这里被截走后原样还给应用，全角转换就没机会做了。
         // 表达式模式（`v2^3`）里 ⇧+数字打的是 `^ * ( )`，不当快捷键
         let composing = host::with(|h| h.engine.is_composing()).unwrap_or(false);
+        if self.ivars().backspace_event(
+            key == 51 && pressed.is_empty(),
+            event.isARepeat(),
+            composing,
+        ) {
+            return true;
+        }
         let expression = composing && host::with(|h| h.engine.expression_mode()).unwrap_or(false);
         if composing
             && host::with(|h| {

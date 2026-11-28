@@ -402,3 +402,5 @@ Unix socket 用共享长度前缀与 Frame（当前公共版本 7，与 `PROTOCO
 分段选词后剩余拼音的两端退格仍撤销最近选词，中间只编辑拼音；选择事务在最终确认前不学习。
 
 日历候选前置作为默认关闭的 `[general] calendar_shortcuts_first`；macOS `[general] menubar_indicator` 默认开启，显式关闭时隐藏状态项，焦点变更的收起和轮询延续原流程。
+
+macOS 长按退格通过 NSEvent 重复标志与控制器状态保护，组句删空后吞同次长按的重复事件；新按下、重新激活及英文直通重置保护。
