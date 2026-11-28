@@ -226,7 +226,28 @@ fn main() {
         "青简 Windows Server 就绪"
     );
 
+    #[cfg(windows)]
+    if let Some(mb) = working_set_mb() {
+        tracing::info!(mb, "process working set");
+    }
+
     serve(router);
+}
+
+/// 就绪时记录当前进程工作集大小（MiB），查询失败不影响启动。
+#[cfg(windows)]
+fn working_set_mb() -> Option<u64> {
+    use windows::Win32::System::ProcessStatus::{K32GetProcessMemoryInfo, PROCESS_MEMORY_COUNTERS};
+    use windows::Win32::System::Threading::GetCurrentProcess;
+    let size = std::mem::size_of::<PROCESS_MEMORY_COUNTERS>() as u32;
+    let mut counters = PROCESS_MEMORY_COUNTERS {
+        cb: size,
+        ..Default::default()
+    };
+    // SAFETY: 当前进程的伪句柄始终有效，输出结构体的大小与传入的 size 一致。
+    unsafe { K32GetProcessMemoryInfo(GetCurrentProcess(), &mut counters, size) }
+        .as_bool()
+        .then_some((counters.WorkingSetSize / (1024 * 1024)) as u64)
 }
 
 /// 日志目录 `%LOCALAPPDATA%\Qingjian\logs` 给 AppContainer 应用（任务栏搜索 / 设置）写权限：
