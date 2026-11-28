@@ -192,7 +192,9 @@ impl Engine {
     /// 开（缺省）停在辅码态（`;` 仍在、无码词也回来），关则回拼音态。码段本来就空（刚触发，或删空停住）
     /// 时按退格 = 退出辅码态、拼音一个字符都不动。每次退格候选都当场重筛。
     pub fn backspace(&mut self) -> bool {
-        if self.undo_selection() {
+        // 光标在剩余拼音两端时仍撤回最近选择，中间退格编辑拼音。
+        let cursor = self.composition.cursor();
+        if (cursor == 0 || cursor == self.composition.text().len()) && self.undo_selection() {
             return true;
         }
         if let Some(code) = self.aux_code.take() {

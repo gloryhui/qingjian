@@ -186,3 +186,19 @@ fn staged_selection_preserves_existing_whole_phrase_learning() {
     assert_eq!(engine.select_candidate(&last), Some("开法这里".to_owned()));
     assert_eq!(engine.learner().choice_weight("kaifazheli", "开法这里"), 1);
 }
+
+#[test]
+fn backspace_inside_remaining_pinyin_edits_without_undoing_the_selection() {
+    let mut engine = engine();
+    engine.set_input("kaifazhelima");
+    let word = candidate(&engine, "开法");
+    assert_eq!(engine.select_candidate(&word), None);
+    engine.move_cursor_home();
+    engine.move_cursor_right();
+    assert!(engine.backspace());
+    assert_eq!(engine.composition().text(), "helima");
+    assert!(engine.raw_preedit().text.starts_with("开法"));
+    assert_eq!(engine.learner().choice_weight("kaifa", "开法"), 0);
+    assert!(engine.backspace());
+    assert_eq!(engine.composition().typed_text(), "kaifahelima");
+}
