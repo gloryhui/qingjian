@@ -254,7 +254,7 @@ impl Engine {
     }
 
     pub fn fuzzy(&self) -> FuzzyRules {
-        self.fuzzy
+        self.fuzzy.clone()
     }
 
     pub fn with_predictor(mut self, predictor: Box<dyn Predictor>) -> Self {

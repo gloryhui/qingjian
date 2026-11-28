@@ -315,6 +315,10 @@ l_r = false
 an_ang = false
 en_eng = false
 in_ing = false
+eng_ong = false
+# 用户自定义规则与暂时关闭的规则，格式如 "ian=iang"。
+custom = []
+custom_off = []
 
 "#,
     template_apps!(),

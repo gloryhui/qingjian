@@ -1,4 +1,4 @@
-//! 「模糊音」页：九条规则的勾选框，三列排。
+//! 「模糊音」页：十条规则的勾选框，三列排。
 
 use objc2::MainThreadMarker;
 use objc2::rc::Retained;
