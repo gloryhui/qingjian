@@ -132,9 +132,9 @@ impl Engine {
         });
         let known_english = english > 0.0;
         let short_acronym = !known_english
-            && english == 0.0
             && text.len() <= 2
-            && word.is_some_and(|word| word.chars().all(|c| c.is_ascii_uppercase()));
+            && (self.shuangpin.is_none() && !self.zhuyin
+                || word.is_some_and(|word| word.chars().all(|c| c.is_ascii_uppercase())));
         let base = if unlikely_pinyin && !short_acronym {
             0.75
         } else {

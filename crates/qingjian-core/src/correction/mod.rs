@@ -74,6 +74,17 @@ pub fn trailing_single_letter(best: Option<&Segmentation>) -> bool {
 
 /// `input` 的全部候选纠正：一处编辑之后能完整切分的变体，顺序同 [`variants`]（换位最先）。
 pub fn candidates(input: &str) -> Vec<Correction> {
+    if !eligible(input) {
+        return Vec::new();
+    }
+    // 单次编辑要得到完整音节，连续辅音团至多断开一次；纯辅音换位也不可能得到完整音节。
+    let vowels = input
+        .bytes()
+        .filter(|b| matches!(b, b'a' | b'e' | b'i' | b'o' | b'u' | b'v'))
+        .count();
+    if vowels == 0 && input.len() > 5 {
+        return Vec::new();
+    }
     candidates_from(input, variants(input))
 }
 
@@ -233,5 +244,17 @@ mod tests {
                 .iter()
                 .any(|c| c.corrected == "mingtia" && c.segmentation.last_is_partial())
         );
+    }
+}
+
+#[cfg(test)]
+mod abbreviation_short_circuit_tests {
+    use super::candidates;
+
+    #[test]
+    fn long_consonant_sequences_cannot_be_repaired_with_one_edit() {
+        assert!(candidates("wmjtxwqkh").is_empty());
+        assert!(candidates("jttqhh").is_empty());
+        assert!(candidates("zhxng").iter().any(|c| c.corrected == "zhang"));
     }
 }

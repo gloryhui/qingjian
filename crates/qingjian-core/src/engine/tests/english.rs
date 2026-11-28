@@ -505,3 +505,19 @@ fn english_word_is_not_buried_by_reading_key_choices() {
     engine.set_input("went");
     assert_eq!(texts_of(&engine)[0], "went");
 }
+
+#[test]
+fn unlearned_mixed_case_two_letter_word_yields_to_chinese_abbreviation() {
+    let dictionary = Dictionary::parse("我们\two men\t5000\n").unwrap();
+    let words = WordList::parse("Wm\twm\t3300\n").unwrap();
+    let mut engine = Engine::new(dictionary)
+        .with_english(words)
+        .with_learner(Box::new(CountingLearner(HashMap::new())));
+    engine.set_input("wm");
+    let candidates = engine.query().unwrap().candidates.items;
+    assert_eq!(candidates[0].text, "我们");
+    let english = candidates.iter().find(|c| c.text == "Wm").unwrap();
+    engine.commit(english);
+    engine.set_input("wm");
+    assert_eq!(texts_of(&engine)[0], "Wm");
+}
