@@ -249,9 +249,18 @@ impl Engine {
         let log_id = self.log_commit(&keys, &candidate.text, source, Some(intent));
         self.meter_commit(&candidate.text, source, false);
         // 上屏带译词的中文候选：那一刻用户看着这条译词，记进词汇（英文候选的中文释义不是学习语言，不记）
-        if !self.private
-            && candidate.kind != CandidateKind::English
-            && let Some(translation) = &candidate.translation
+        let records_vocab = !self.private
+            && !matches!(
+                candidate.kind,
+                CandidateKind::English | CandidateKind::Custom(_)
+            );
+        let fallback = if records_vocab && candidate.translation.is_none() {
+            self.translator.translate(&candidate.text)
+        } else {
+            None
+        };
+        if records_vocab
+            && let Some(translation) = candidate.translation.as_ref().or(fallback.as_ref())
         {
             for (index, sense) in translation.senses().iter().enumerate() {
                 self.vocabulary.record_commit(

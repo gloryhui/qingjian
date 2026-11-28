@@ -629,3 +629,31 @@ fn restoring_question_preserves_other_compositions() {
         assert!(engine.passthrough_pending.is_empty());
     }
 }
+
+#[test]
+fn accepted_cloud_completion_learns_with_existing_phrase_threshold() {
+    struct Model;
+    impl LanguageModel for Model {
+        fn log_prob(&self, _: Option<&str>, word: &str) -> Option<f64> {
+            match word {
+                "开发" | "开放" => Some(-5.0),
+                _ => None,
+            }
+        }
+    }
+    let dict =
+        "开发\tkai fa\t9000\n开放\tkai fang\t20000\n开\tkai\t20000\n发\tfa\t9000\n放\tfang\t8000\n";
+    let shared = Arc::new(Mutex::new((Vec::new(), sentence::UserNgram::default())));
+    let mut engine = Engine::new(Dictionary::parse(dict).unwrap())
+        .with_language_model(Box::new(Model))
+        .with_learner(Box::new(WordLearner {
+            shared: shared.clone(),
+            ..WordLearner::default()
+        }));
+    engine.set_input("kaifa");
+    engine.accept_prediction("开发开放");
+    assert!(shared.lock().unwrap().0.is_empty());
+    engine.set_input("kaifa");
+    engine.accept_prediction("开发开放");
+    assert_eq!(shared.lock().unwrap().0, ["开发开放"]);
+}

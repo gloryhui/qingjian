@@ -29,8 +29,8 @@ pub use script::translation_target;
 pub use surrounding_text::SurroundingText;
 
 use super::{
-    Engine, MIN_PREDICTION_LETTERS, PREDICTION_CANDIDATE_HINTS, is_raw, segment_longest_prefix,
-    take_first_chars, take_last_chars,
+    AUTO_WORD_MAX_CHARS, Engine, MIN_PREDICTION_LETTERS, PREDICTION_CANDIDATE_HINTS, is_raw,
+    segment_longest_prefix, take_first_chars, take_last_chars,
 };
 use crate::candidate::Candidate;
 use crate::engine::InputLogger;
@@ -297,18 +297,45 @@ impl Engine {
         self.composition.drain_scope();
         self.punctuation.note_committed(text);
         self.history.record(text);
+        let mut phrase = None;
         match sentence::segment_text(text, &*self.language_model) {
             Some(clauses) => {
                 let buffer_left = !self.composition.is_empty();
                 let count = clauses.len();
+                let readings = if !self.private
+                    && selected.is_empty()
+                    && !buffer_left
+                    && count == 1
+                    && clauses[0].concat() == text
+                {
+                    self.completion_readings(&clauses[0])
+                } else {
+                    None
+                };
+                if let Some(readings) = &readings {
+                    self.chain
+                        .begin_buffer(readings.iter().flatten().cloned().collect());
+                }
                 for (index, words) in clauses.iter().enumerate() {
                     // 第一句接着前面上屏的词；标点之后的各句从句首起
                     if index > 0 {
                         self.chain.reset();
                     }
-                    for word in words {
-                        self.record_word(word, &[], 1, false, buffer_left || index + 1 < count);
+                    for (word_index, word) in words.iter().enumerate() {
+                        let syllables = readings
+                            .as_ref()
+                            .map_or(&[][..], |r| r[word_index].as_slice());
+                        self.record_word(
+                            word,
+                            syllables,
+                            1,
+                            false,
+                            buffer_left || index + 1 < count,
+                        );
                     }
+                }
+                if readings.is_some() {
+                    phrase = self.finish_buffer();
                 }
                 if text.chars().last().is_some_and(|c| !c.is_alphanumeric()) {
                     self.chain.reset();
@@ -327,11 +354,64 @@ impl Engine {
             typos: Vec::new(),
             erased: 0,
             log_id,
-            phrase: None,
+            phrase,
         };
         self.remember_commit(commit);
         selected.push_str(&traditional_text);
         selected
+    }
+
+    /// 仅对符合现有合成词长度限制、可由词库唯一确定读音的整句回灌。
+    fn completion_readings(&self, words: &[String]) -> Option<Vec<Vec<String>>> {
+        if words.len() < 2
+            || words.iter().any(|w| w.chars().count() < 2)
+            || words.iter().map(|w| w.chars().count()).sum::<usize>() > AUTO_WORD_MAX_CHARS
+        {
+            return None;
+        }
+        words
+            .iter()
+            .map(|word| self.verified_word_reading(word))
+            .collect()
+    }
+
+    fn verified_word_reading(&self, word: &str) -> Option<Vec<String>> {
+        const MAX_COMBINATIONS: usize = 256;
+        let mut combinations = vec![Vec::new()];
+        for ch in word.chars() {
+            let ch = ch.to_string();
+            let readings: Vec<_> = parser::SYLLABLES
+                .iter()
+                .copied()
+                .filter(|syllable| self.char_reads(&ch, syllable))
+                .collect();
+            if readings.is_empty()
+                || combinations.len().checked_mul(readings.len())? > MAX_COMBINATIONS
+            {
+                return None;
+            }
+            combinations = combinations
+                .into_iter()
+                .flat_map(|prefix| {
+                    readings.iter().map(move |syllable| {
+                        let mut next = prefix.clone();
+                        next.push((*syllable).to_owned());
+                        next
+                    })
+                })
+                .collect();
+        }
+        let dictionaries = self.all_dictionaries();
+        let mut attested = combinations.into_iter().filter(|reading| {
+            let refs: Vec<_> = reading.iter().map(String::as_str).collect();
+            dictionaries.iter().any(|dict| {
+                dict.lookup(&refs, false)
+                    .iter()
+                    .any(|hit| hit.exact && hit.text == word)
+            })
+        });
+        let reading = attested.next()?;
+        attested.next().is_none().then_some(reading)
     }
 
     /// 云端词学成用户词时用哪套音节。模型给的读音偶有错（我的 → wo di），错读音学进去以后只会按错读音出来，

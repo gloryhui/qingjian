@@ -797,3 +797,24 @@ fn the_choice_recorded_by_finish_buffer_is_still_retracted() {
     pick_word(&mut engine, "kaifa", "开饭");
     assert_eq!(engine.learner().choice_weight("xiangkaifa", "想开发"), 0);
 }
+
+#[test]
+fn unannotated_commit_records_local_translation_only_at_confirmation() {
+    let book = Arc::new(Mutex::new(HashMap::new()));
+    let mut engine = engine()
+        .with_translator(Box::new(FixedTranslator))
+        .with_vocabulary_tracker(Box::new(MemoryVocabulary(book.clone())));
+    engine.set_input("kaifa");
+    let candidate = engine.query().unwrap().candidates.items[0].clone();
+    assert_eq!(candidate.text, "开发");
+    assert!(candidate.translation.is_none());
+    assert!(book.lock().unwrap().is_empty());
+    assert_eq!(engine.commit(&candidate), "开发");
+    assert_eq!(
+        book.lock()
+            .unwrap()
+            .get(&(Language::English, "develop".to_owned()))
+            .copied(),
+        Some((0, 1, 0))
+    );
+}
