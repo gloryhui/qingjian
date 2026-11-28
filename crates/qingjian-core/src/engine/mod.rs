@@ -39,7 +39,7 @@ use qingjian_dictionary::{AuxCodeLookup, CodeTable, Dictionary, WordList};
 pub use alignment::Alignment;
 pub use annotation::AnnotationReport;
 pub use aux_code::is_valid_aux_code_key;
-pub use commit::{LastCommit, Transition};
+pub use commit::{LastCommit, SelectionIntent, Transition};
 pub use gloss::{FilledGloss, GlossFiller, NoGlossFiller};
 pub use input_log::{
     CommitEntry, INPUT_LOG_VERSION, InputLogEntry, InputLogger, InputSource, LOGGED_CANDIDATES,

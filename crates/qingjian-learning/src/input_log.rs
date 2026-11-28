@@ -127,6 +127,7 @@ mod tests {
             text: "你好".into(),
             source: InputSource::Word,
             index: Some(0),
+            selection_intent: Some(qingjian_core::SelectionIntent::Default),
             top: vec!["你好".into(), "拟好".into()],
             scheme: String::new(),
             english: false,

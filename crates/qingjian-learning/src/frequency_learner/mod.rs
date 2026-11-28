@@ -1,5 +1,6 @@
 mod decay;
 mod learner_impl;
+mod preferences;
 mod tables;
 
 use std::cell::Cell;
@@ -7,6 +8,7 @@ use std::collections::BTreeMap;
 
 use decay::{DEFAULT_HALF_LIFE_DAYS, Decay};
 use foldhash::HashMap;
+use preferences::PreferenceTable;
 use std::io::Write;
 use std::path::{Path, PathBuf};
 
@@ -27,6 +29,9 @@ const USER_NGRAM_FILE: &str = "user-ngram.tsv";
 
 /// 按输入串记的选择文件名，与词频文件同目录：`输入串\t词\t次数`。
 const USER_CHOICES_FILE: &str = "user-choices.tsv";
+
+/// 有效候选的偏好事件文件，与词频文件同目录：键、稳定 ID、词、强度和记录日。
+const USER_PREFERENCES_FILE: &str = "user-preferences.tsv";
 
 /// 个人英文词表文件名，与词频文件同目录：`词\t次数`（词按最近一次敲的写法存）。
 const USER_ENGLISH_FILE: &str = "user-english.tsv";
@@ -90,6 +95,18 @@ pub struct FrequencyLearner {
     /// 按输入串记的选择自上次保存后是否有变化。
     choices_dirty: bool,
 
+    /// 输入键 → 近期偏好事件；旧选择表在首次加载时只迁移一次到这里。
+    preferences: PreferenceTable,
+
+    /// 下一条偏好事件 ID；0 表示 ID 已耗尽。
+    next_preference_token: u64,
+
+    /// 偏好事件自上次保存后是否有变化。
+    preferences_dirty: bool,
+
+    /// 偏好或旧选择发生迁移外的清理，落盘时把两项一起压实。
+    preference_bridge_dirty: bool,
+
     /// 个人英文词：小写编码 → (最近一次敲的写法, 带衰减的次数)。回车原样上屏的英文词、选过的英文候选。
     english: BTreeMap<String, (String, Decay)>,
 
@@ -121,6 +138,10 @@ impl Default for FrequencyLearner {
             ngram_dirty: false,
             choices: HashMap::default(),
             choices_dirty: false,
+            preferences: HashMap::default(),
+            next_preference_token: 1,
+            preferences_dirty: false,
+            preference_bridge_dirty: false,
             english: BTreeMap::default(),
             english_list: None,
             english_dirty: false,
@@ -215,9 +236,18 @@ impl FrequencyLearner {
             note_skipped(&ngram_path, skipped.len());
         }
         let choices_path = Self::choices_path(&path);
-        if let Some(source) = read_text_lossy(&choices_path)? {
-            let skipped = learner.load_choices(&source);
+        let choices_source = read_text_lossy(&choices_path)?;
+        if let Some(source) = choices_source.as_deref() {
+            let skipped = learner.load_choices(source);
             note_skipped(&choices_path, skipped);
+        }
+        let preferences_path = Self::preferences_path(&path);
+        if let Some(source) = read_text_lossy(&preferences_path)? {
+            let skipped = learner.load_preferences(&source);
+            note_skipped(&preferences_path, skipped);
+        } else if choices_source.is_some() {
+            learner.migrate_choices_to_preferences(decay::mtime_day(&choices_path));
+            learner.preferences_dirty = true;
         }
         let english_path = Self::english_path(&path);
         let english_mtime = decay::mtime_day(&english_path);
@@ -301,6 +331,8 @@ impl FrequencyLearner {
             || self.english_dirty
             || self.ngram_dirty
             || self.choices_dirty
+            || self.preferences_dirty
+            || self.preference_bridge_dirty
             || self.typos_dirty
     }
 }

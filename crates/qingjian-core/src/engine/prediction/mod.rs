@@ -292,7 +292,7 @@ impl Engine {
         self.apply_retraction(&input, text);
         self.recording.clear();
         let keys = self.composition.scope().to_owned();
-        let log_id = self.log_commit(&keys, text, InputSource::CloudSentence);
+        let log_id = self.log_commit(&keys, text, InputSource::CloudSentence, None);
         self.meter_commit(text, InputSource::CloudSentence, false);
         self.composition.drain_scope();
         self.punctuation.note_committed(text);

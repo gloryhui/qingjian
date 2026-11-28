@@ -1,6 +1,8 @@
+use super::preferences::{HISTORY_RETENTION, MAX_EVENTS_PER_KEY};
 use super::*;
 use qingjian_core::sentence::Context;
 use qingjian_core::{Candidate, Learner};
+use std::path::{Path, PathBuf};
 
 fn candidate(text: &str) -> Candidate {
     Candidate {
@@ -11,6 +13,40 @@ fn candidate(text: &str) -> Candidate {
         translation: None,
         aux_code: None,
     }
+}
+
+struct TestDirectory(PathBuf);
+
+impl TestDirectory {
+    fn new(label: &str) -> Self {
+        let nonce = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .expect("system clock should follow the Unix epoch")
+            .as_nanos();
+        let path = std::env::temp_dir().join(format!(
+            "qingjian-learning-{label}-{}-{nonce}",
+            std::process::id()
+        ));
+        std::fs::create_dir_all(&path).expect("create test directory");
+        Self(path)
+    }
+
+    fn path(&self) -> &Path {
+        &self.0
+    }
+}
+
+impl Drop for TestDirectory {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_dir_all(&self.0);
+    }
+}
+
+fn assert_close(actual: f64, expected: f64) {
+    assert!(
+        (actual - expected).abs() < 1e-9,
+        "expected {expected}, got {actual}"
+    );
 }
 
 #[test]
@@ -213,6 +249,7 @@ fn saving_is_atomic_and_leaves_no_temporary_files() {
     let mut learner = FrequencyLearner::from_path(&path).unwrap();
     learner.record(&candidate("开发"));
     learner.record_choice("kaifa", "", "开发");
+    learner.record_preference("kaifa", "", "开发", 1.0).unwrap();
     learner.record_transition(Context::START, "开发", 1);
     learner.record_typo("gan", "guan");
     learner.learn_word("账套", &["zhang".into(), "tao".into()]);
@@ -224,7 +261,7 @@ fn saving_is_atomic_and_leaves_no_temporary_files() {
         .unwrap()
         .map(|entry| entry.unwrap().file_name().to_string_lossy().into_owned())
         .collect();
-    assert_eq!(names.len(), 9, "{names:?}");
+    assert_eq!(names.len(), 10, "{names:?}");
     assert!(names.iter().all(|name| !name.contains(".tmp")), "{names:?}");
     std::fs::remove_dir_all(dir).unwrap();
 }
@@ -506,3 +543,210 @@ fn retracting_generalized_choices_is_persisted_after_an_earlier_save() {
     assert_eq!(restored.choice_weight("wode", "我的"), 0);
     std::fs::remove_dir_all(dir).unwrap();
 }
+
+#[test]
+fn legacy_choices_migrate_once_with_three_seeds_per_active_total() {
+    let dir = TestDirectory::new("preference-migration");
+    let path = dir.path().join("user.tsv");
+    let choices_path = FrequencyLearner::choices_path(&path);
+    std::fs::write(
+        &choices_path,
+        "ba\t吧\t1\nba\t把\t1\nba\t<raw>\t20\nma\t吗\t399\nma\t嘛\t1\n",
+    )
+    .unwrap();
+
+    let mut learner = FrequencyLearner::from_path(&path).unwrap();
+    assert_eq!(learner.choice_weight("ba", "吧"), 1);
+    assert_eq!(learner.choice_weight("ba", "把"), 1);
+    assert_eq!(learner.raw_count("ba"), 20);
+    assert_close(learner.preference_weight("ba", "吧"), 3.0);
+    assert_close(learner.preference_weight("ba", "把"), 3.0);
+    assert_close(learner.preference_weight("ba", RAW_MARK), 0.0);
+    assert_close(learner.preference_weight("ma", "吗"), 5.985);
+    assert_close(learner.preference_weight("ma", "嘛"), 0.015);
+    learner.record_preference("ba", "", "吧", 1.0).unwrap();
+    assert_close(learner.preference_weight("ba", "吧"), 3.4);
+    assert_close(learner.preference_weight("ba", "把"), 2.4);
+
+    learner.flush();
+    assert!(FrequencyLearner::preferences_path(&path).exists());
+    let before = FrequencyLearner::from_path(&path).unwrap();
+    assert_close(before.preference_weight("ba", "吧"), 3.4);
+    assert_close(before.preference_weight("ma", "吗"), 5.985);
+
+    std::fs::write(&choices_path, "ba\t吧\t50\nma\t吗\t1\nba\t<raw>\t20\n").unwrap();
+    let after = FrequencyLearner::from_path(&path).unwrap();
+    assert_close(after.preference_weight("ba", "吧"), 3.4);
+    assert_close(after.preference_weight("ma", "吗"), 5.985);
+}
+
+#[test]
+fn existing_empty_preferences_file_is_a_completed_migration_marker() {
+    let dir = TestDirectory::new("preference-empty-marker");
+    let path = dir.path().join("user.tsv");
+    let choices_path = FrequencyLearner::choices_path(&path);
+    let preferences_path = FrequencyLearner::preferences_path(&path);
+    std::fs::write(&choices_path, "ba\t吧\t9\nba\t<raw>\t2\n").unwrap();
+    std::fs::File::create(&preferences_path).unwrap();
+
+    let learner = FrequencyLearner::from_path(&path).unwrap();
+    assert_eq!(learner.choice_weight("ba", "吧"), 9);
+    assert_eq!(learner.raw_count("ba"), 2);
+    assert_close(learner.preference_weight("ba", "吧"), 0.0);
+}
+
+#[test]
+fn preferences_round_trip_and_exact_token_rollback_restores_remaining_evidence() {
+    let dir = TestDirectory::new("preference-round-trip");
+    let path = dir.path().join("user.tsv");
+    let mut learner = FrequencyLearner::from_path(&path).unwrap();
+
+    let first = learner.record_preference("ba", "", "吧", 1.0).unwrap();
+    let second = learner.record_preference("ba", "", "吧", 1.0).unwrap();
+    assert_ne!(first, second);
+    assert_close(learner.preference_weight("ba", "吧"), 1.8);
+    learner.flush();
+
+    let mut restored = FrequencyLearner::from_path(&path).unwrap();
+    assert_close(restored.preference_weight("ba", "吧"), 1.8);
+    restored.unrecord_preference("ba", "", second);
+    // 第二条选择从未发生过时，第一条恢复原强度，不带撤销后的额外 0.8。
+    assert_close(restored.preference_weight("ba", "吧"), 1.0);
+    restored.flush();
+
+    let mut restored = FrequencyLearner::from_path(&path).unwrap();
+    assert_close(restored.preference_weight("ba", "吧"), 1.0);
+    assert_eq!(restored.preferences.get("ba").unwrap()[0].token, first);
+    let next = restored.record_preference("ba", "", "吧", 1.0).unwrap();
+    assert_eq!(next, 3, "restart must not reuse the retracted token");
+}
+
+#[test]
+fn retracting_the_latest_choice_restores_prior_evidence_without_extra_decay() {
+    let mut learner = FrequencyLearner::default();
+    let first = learner.record_preference("ba", "", "吧", 1.0).unwrap();
+    let second = learner.record_preference("ba", "", "吧", 1.0).unwrap();
+    let third = learner.record_preference("ba", "", "吧", 1.0).unwrap();
+    assert_close(learner.preference_weight("ba", "吧"), 2.44);
+    learner.unrecord_preference("ba", "", third);
+    assert_close(learner.preference_weight("ba", "吧"), 1.8);
+    learner.unrecord_preference("ba", "", second);
+    assert_close(learner.preference_weight("ba", "吧"), 1.0);
+    learner.unrecord_preference("ba", "", first);
+    assert_close(learner.preference_weight("ba", "吧"), 0.0);
+}
+
+#[test]
+fn migration_seed_group_is_not_decayed_by_its_own_members() {
+    let mut learner = FrequencyLearner::default();
+    learner.today.set(crate::frequency_learner::decay::today());
+    learner.load_choices("ma\t吗\t2\nma\t嘛\t1\nma\t<raw>\t4\n");
+    learner.migrate_choices_to_preferences(learner.today.get());
+    assert_close(learner.preference_weight("ma", "吗"), 4.0);
+    assert_close(learner.preference_weight("ma", "嘛"), 2.0);
+    assert_eq!(learner.preferences.get("ma").unwrap().len(), 2);
+}
+
+#[test]
+fn preference_history_uses_both_retention_and_time_decay() {
+    let mut learner = FrequencyLearner::default();
+    learner.record_preference("ba", "", "吧", 1.0).unwrap();
+    learner.record_preference("ba", "", "吧", 1.0).unwrap();
+    assert_close(learner.preference_weight("ba", "吧"), 1.8);
+
+    let now = learner.today.get();
+    let events = learner.preferences.get_mut("ba").unwrap();
+    events[0].day = now.saturating_sub(30);
+    events[1].day = now;
+    // 第一条先乘 0.8，再过 30 天再减半；第二条只经历时间衰减。
+    assert_close(learner.preference_weight("ba", "吧"), 1.4);
+}
+
+#[test]
+fn generalized_preference_uses_one_token_and_is_removed_from_both_keys() {
+    let mut learner = FrequencyLearner::default();
+    let token = learner
+        .record_preference("wod", "wode", "我的", 2.0)
+        .unwrap();
+    assert_close(learner.preference_weight("wod", "我的"), 2.0);
+    assert_close(learner.preference_weight("wode", "我的"), 2.0);
+    let other = learner.record_preference("wode", "", "沃德", 1.0).unwrap();
+    assert_ne!(token, other);
+
+    learner.unrecord_preference("wod", "wode", token);
+    assert_close(learner.preference_weight("wod", "我的"), 0.0);
+    assert_close(learner.preference_weight("wode", "我的"), 0.0);
+    assert_close(learner.preference_weight("wode", "沃德"), 1.0);
+
+    learner.unrecord_preference("wode", "", other);
+    assert_close(learner.preference_weight("wode", "沃德"), 0.0);
+}
+
+#[test]
+fn preference_events_are_bounded_per_key_and_reject_invalid_strength() {
+    let mut learner = FrequencyLearner::default();
+    assert!(learner.record_preference("ba", "", "", 1.0).is_none());
+    assert!(learner.record_preference("", "", "吧", 1.0).is_none());
+    assert!(
+        learner
+            .record_preference("ba", "", "吧", f64::NAN)
+            .is_none()
+    );
+    assert!(learner.record_preference("ba", "", "吧", 0.0).is_none());
+
+    for _ in 0..(MAX_EVENTS_PER_KEY + 8) {
+        learner.record_preference("ba", "", "吧", 1.0).unwrap();
+    }
+    learner.record_preference("other", "", "他", 1.0).unwrap();
+    assert_eq!(
+        learner.preferences.get("ba").unwrap().len(),
+        MAX_EVENTS_PER_KEY
+    );
+    let retained = (0..MAX_EVENTS_PER_KEY)
+        .map(|age| HISTORY_RETENTION.powi(age as i32))
+        .sum();
+    assert_close(learner.preference_weight("ba", "吧"), retained);
+    assert_close(learner.preference_weight("other", "他"), 1.0);
+}
+
+#[test]
+fn refresh_preference_clock_updates_day_decay_without_a_write() {
+    let mut learner = FrequencyLearner::default();
+    learner.record_preference("ba", "", "吧", 1.0).unwrap();
+    let recorded_day = learner.today.get().saturating_sub(30);
+    learner.preferences.get_mut("ba").unwrap()[0].day = recorded_day;
+    learner.today.set(recorded_day);
+    assert_close(learner.preference_weight("ba", "吧"), 1.0);
+    learner.refresh_preference_clock();
+    assert_close(learner.preference_weight("ba", "吧"), 0.5);
+}
+
+#[test]
+fn forgetting_text_and_english_also_removes_preference_events() {
+    let dir = TestDirectory::new("preference-forget");
+    let path = dir.path().join("user.tsv");
+    let mut learner = FrequencyLearner::from_path(&path).unwrap();
+    learner
+        .record_preference("kaifa", "kaifa", "开发", 2.0)
+        .unwrap();
+    learner.record_preference("gist", "", "Gist", 1.0).unwrap();
+    learner.record_choice("gist", "", "Gist");
+    learner.record_choice("prefix", "", "GIST");
+    learner.learn_english("Gist");
+
+    let forgotten = learner.forget("开发");
+    assert!(forgotten.learning);
+    assert_close(learner.preference_weight("kaifa", "开发"), 0.0);
+    assert!(learner.forget_english("gist"));
+    assert_close(learner.preference_weight("gist", "Gist"), 0.0);
+    assert_eq!(learner.choice_weight("gist", "Gist"), 0);
+    assert_eq!(learner.choice_weight("prefix", "GIST"), 0);
+
+    learner.flush();
+    let restored = FrequencyLearner::from_path(&path).unwrap();
+    assert_eq!(restored.choice_weight("gist", "Gist"), 0);
+    assert_eq!(restored.choice_weight("prefix", "GIST"), 0);
+    assert_close(restored.preference_weight("gist", "Gist"), 0.0);
+}
+
+mod preferences;

@@ -26,6 +26,28 @@ pub trait Learner: Send {
         0
     }
 
+    /// 每次查询刷新一次日期，避免长期未上屏时用过期的衰减缓存。
+    fn refresh_preference_clock(&self) {}
+
+    /// 同输入串下的有效偏好证据，用于排序。仅提供旧选择计数的学习器按主动选择证据换算。
+    fn preference_weight(&self, input: &str, text: &str) -> f64 {
+        3.0 * f64::from(self.choice_weight(input, text))
+    }
+
+    /// 记一次有效偏好，返回用于准确撤销的事件标识。
+    fn record_preference(
+        &mut self,
+        _input: &str,
+        _reading: &str,
+        _text: &str,
+        _strength: f64,
+    ) -> Option<u64> {
+        None
+    }
+
+    /// 撤回此前记录的偏好事件（字面键和读音键）。
+    fn unrecord_preference(&mut self, _input: &str, _reading: &str, _token: u64) {}
+
     /// 用户对输入串 `input` 按了回车原样上屏，而当时拼写纠错正生效：这个串就是要原样打的，以后不纠。
     fn record_raw(&mut self, _input: &str) {}
 

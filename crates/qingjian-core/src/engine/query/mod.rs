@@ -44,6 +44,7 @@ impl Engine {
     /// 光标停在拼音中间时只按光标前的那段算候选（`ni|hao` 出 你），光标后的拼音留着，
     /// 上屏之后接着组句；见 [`crate::Composition::scope`]。
     pub fn query(&self) -> Result<Query, ParseError> {
+        self.learner.refresh_preference_clock();
         self.last_rescored.set(false);
         self.joint_stats.set(JointStats::default());
         let mut query = match self.query_inner() {
@@ -286,24 +287,30 @@ impl Engine {
         // `ba` 在「做了」后面出 吧、句首出 把
         let log_total = (self.total_frequency() as f64).max(1.0).ln();
         let letters = choice_key(scope, scope.len());
-        ranking::rank(&mut scored, MAX_CANDIDATES, |item| {
-            let hit = &item.hit;
-            // 纠错生效时覆盖的是纠正后的字母，换算回原串再查「这个输入串下选过什么」
-            let covered = correction
-                .as_ref()
-                .map_or(item.coverage, |c| c.edit.to_original(item.coverage));
-            let choice = letters
-                .get(..covered)
-                .map_or(0, |input| self.learner.choice_weight(input, hit.text));
-            let log_prob = sentence::transition_log_prob(
-                &*self.language_model,
-                self.personal(),
-                self.chain.context(),
-                hit.text,
-                sentence::fallback_log_prob(hit.frequency, log_total),
-            ) - sentence::reading_cost(hit);
-            (choice, log_prob)
-        });
+        ranking::rank(
+            &mut scored,
+            MAX_CANDIDATES,
+            |item| {
+                let hit = &item.hit;
+                // 纠错生效时覆盖的是纠正后的字母，换算回原串再查「这个输入串下选过什么」
+                let covered = correction
+                    .as_ref()
+                    .map_or(item.coverage, |c| c.edit.to_original(item.coverage));
+                letters
+                    .get(..covered)
+                    .map_or(0.0, |input| self.learner.preference_weight(input, hit.text))
+            },
+            |item| {
+                let hit = &item.hit;
+                sentence::transition_log_prob(
+                    &*self.language_model,
+                    self.personal(),
+                    self.chain.context(),
+                    hit.text,
+                    sentence::fallback_log_prob(hit.frequency, log_total),
+                ) - sentence::reading_cost(hit)
+            },
+        );
         // 辅码态：词库候选按码段**反向**过滤（逐个问「有没有以码段开头的码」），无码词直接隐藏；
         // 命中的按「完全匹配码 > 码长降序 > 原词频序」重排（stable sort 保住 rank 排好的原序）。
         // 码段为空（刚敲下触发键）时不过滤，候选与纯拼音态一模一样。
@@ -547,14 +554,14 @@ impl Engine {
         }) {
             return false;
         }
-        let conversion_choice = self.learner.choice_weight(typed, &conversion.text);
+        let conversion_choice = self.learner.preference_weight(typed, &conversion.text);
         items
             .iter()
             .filter(|candidate| {
                 candidate.kind == CandidateKind::Chinese && candidate.syllables.concat() == typed
             })
-            .map(|candidate| self.learner.choice_weight(typed, &candidate.text))
-            .max()
+            .map(|candidate| self.learner.preference_weight(typed, &candidate.text))
+            .max_by(f64::total_cmp)
             .is_some_and(|complete_choice| conversion_choice <= complete_choice)
     }
 

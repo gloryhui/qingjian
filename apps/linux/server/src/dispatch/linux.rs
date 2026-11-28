@@ -1,6 +1,8 @@
 //! Linux 事件决策；Fcitx 插件只报告事实并应用返回值。
-use super::{Router, key::Effect};
+use super::Router;
+use super::key::Effect;
 use crate::protocol::{DisplayIdentity, LinuxEvent, LinuxRequest};
+use qingjian_core::SelectionIntent;
 use qingjian_platform::protocol::{KeyOutcome, ServerMessage, SessionId};
 
 impl Router {
@@ -107,7 +109,7 @@ impl Router {
             LinuxEvent::Candidate { identity, index } => {
                 if self.valid_panel_event(session, &identity) && index < self.config.page_size {
                     let offset = self.highlight / self.config.page_size * self.config.page_size;
-                    commit = self.commit_index(offset + index);
+                    commit = self.commit_index(offset + index, SelectionIntent::Explicit);
                     if commit.is_some() {
                         self.recompose();
                         outcome = KeyOutcome::Consumed;

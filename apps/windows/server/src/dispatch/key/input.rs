@@ -1,6 +1,6 @@
 //! 按键怎么作用到 Engine / 高亮上。分流规则与 macOS 壳的 `handle_text` / `handle_command` 对齐。
 
-use qingjian_core::QUESTION_PREFIX;
+use qingjian_core::{QUESTION_PREFIX, SelectionIntent};
 use qingjian_platform::protocol::KeyEvent;
 
 use super::{Effect, codes, with_prefix};
@@ -118,7 +118,7 @@ impl Router {
                     if event.modifiers.shift {
                         Effect::Changed(Some(self.engine.take_raw()))
                     } else {
-                        Effect::Changed(Some(self.commit_highlighted()))
+                        Effect::Changed(Some(self.commit_highlighted_explicit()))
                     }
                 } else {
                     Effect::Changed(Some(self.engine.take_raw()))
@@ -129,7 +129,7 @@ impl Router {
                 Effect::Navigated
             }
             codes::TAB if self.engine.english_mode() => {
-                Effect::Changed(Some(self.commit_highlighted()))
+                Effect::Changed(Some(self.commit_highlighted_explicit()))
             }
             // 中文模式 Tab：有整句补全就接受，否则下一页。
             codes::TAB => match self.sentence.take() {
@@ -242,7 +242,7 @@ impl Router {
             && let Some(digit) = codes::digit(event)
             && let Some(index) = self.slot_index(digit)
         {
-            return Effect::Changed(self.commit_index(index));
+            return Effect::Changed(self.commit_index(index, SelectionIntent::Explicit));
         }
         if c.is_ascii_alphabetic()
             || (composing && (c.is_ascii_digit() || matches!(c, '_' | '\'' | '-')))
@@ -256,7 +256,8 @@ impl Router {
         }
         let committed = composing.then(|| {
             if c == ' ' {
-                self.commit_highlighted()
+                self.commit_index(self.highlight, SelectionIntent::Default)
+                    .unwrap_or_else(|| self.engine.take_raw())
             } else {
                 self.engine.take_raw()
             }
@@ -281,7 +282,7 @@ impl Router {
         // 空格整段原样上屏，空格本身也要在（`hello, world`）。
         if self.engine.raw_mode() {
             if c == ' ' {
-                let committed = self.commit_highlighted();
+                let committed = self.commit_highlighted_automatic();
                 self.engine.note_passthrough(c);
                 return with_prefix(Some(committed), Effect::Passthrough, c);
             }
@@ -308,7 +309,7 @@ impl Router {
             && (!self.engine.is_zhuyin_mode() || self.navigated)
         {
             if let Some(index) = self.slot_index(digit) {
-                return Effect::Changed(self.commit_index(index));
+                return Effect::Changed(self.commit_index(index, SelectionIntent::Explicit));
             }
             // 问字模式里数字不是问题的一部分：没有这一格就不算
             if self.engine.question_mode() {
@@ -324,12 +325,15 @@ impl Router {
                 self.engine.push(c);
                 return Effect::Changed(None);
             }
-            return Effect::Changed(Some(self.commit_highlighted()));
+            return Effect::Changed(Some(
+                self.commit_index(self.highlight, SelectionIntent::Default)
+                    .unwrap_or_else(|| self.engine.take_raw()),
+            ));
         }
         // 表达式 / 问字模式下的其他字符不进缓冲区（与 macOS 壳一致），辅码态里敲标点同理（码段随之清空）：
         // 都是先把高亮候选上屏，再按没在组句处理这个键、标点按组句外语义转全角
         if (c != '\'' && (expression || self.engine.question_mode())) || self.engine.in_aux() {
-            let committed = self.commit_highlighted();
+            let committed = self.commit_highlighted_automatic();
             let effect = self.apply_punctuation(c, event);
             return with_prefix(Some(committed), effect, c);
         }
@@ -346,8 +350,16 @@ impl Router {
     }
 
     /// 上屏高亮候选；没有候选时缓冲原样上屏。
-    fn commit_highlighted(&mut self) -> String {
-        match self.commit_index(self.highlight) {
+    fn commit_highlighted_automatic(&mut self) -> String {
+        match self.commit_index(self.highlight, SelectionIntent::Automatic) {
+            Some(text) => text,
+            None => self.engine.take_raw(),
+        }
+    }
+
+    /// 用户主动接受高亮候选；全局下标非首选时按 Alternative 记录。
+    fn commit_highlighted_explicit(&mut self) -> String {
+        match self.commit_index(self.highlight, SelectionIntent::Explicit) {
             Some(text) => text,
             None => self.engine.take_raw(),
         }

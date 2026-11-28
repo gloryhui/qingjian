@@ -28,7 +28,7 @@ impl QingjianInputController {
         let [byte] = text.as_bytes() else {
             // 多字符文本（如输入法联动、粘贴）：先把当前候选上屏，再交给应用
             if composing {
-                self.commit_highlighted(client);
+                self.commit_highlighted_automatic(client);
             }
             return false;
         };
@@ -86,7 +86,7 @@ impl QingjianInputController {
         }
         // 直输段里的空格：整段原样上屏，空格本身也交给应用（`hello, world` 里的空格要在）
         if raw && c == ' ' {
-            self.commit_highlighted(client);
+            self.commit_highlighted_automatic(client);
             host::with(|h| h.engine.note_passthrough(c));
             return false;
         }
@@ -120,7 +120,7 @@ impl QingjianInputController {
                 '1'..='9' => {
                     let offset = usize::from(*byte - b'1');
                     if let Some(index) = host::with(|h| h.session.index_on_page(offset)).flatten() {
-                        return self.commit_index(index, client);
+                        return self.commit_explicit(index, client);
                     }
                     // 这一页没有这一格（`gpt6` 只有三个候选）：数字当内容进缓冲区，成为英文直输段；
                     // 问字模式里数字不是问题的一部分，不算
@@ -134,7 +134,7 @@ impl QingjianInputController {
                 c if c == page_next => return self.turn_page(1, client),
                 // 其他字符：把当前高亮候选上屏，再按非组句状态处理这个字符
                 _ => {
-                    self.commit_highlighted(client);
+                    self.commit_highlighted_automatic(client);
                 }
             }
         }

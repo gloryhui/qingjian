@@ -14,6 +14,7 @@ mod learning;
 mod lookup;
 mod polyphone;
 mod preedit;
+mod preferences;
 mod privacy;
 mod raw;
 mod selection;

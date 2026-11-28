@@ -2,6 +2,7 @@
 
 use crate::candidate::Candidate;
 use crate::composition::Composition;
+use crate::engine::SelectionIntent;
 use crate::engine::query::QuerySnapshot;
 
 pub(in crate::engine) struct Selected {
@@ -12,4 +13,6 @@ pub(in crate::engine) struct Selected {
     pub query: Option<QuerySnapshot>,
 
     pub aux_code: Option<String>,
+
+    pub intent: SelectionIntent,
 }

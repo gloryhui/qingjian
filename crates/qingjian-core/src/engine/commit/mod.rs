@@ -16,11 +16,13 @@ use std::time::Instant;
 mod align;
 mod chain;
 mod choice;
+mod intent;
 mod last;
 mod transition;
 
 pub(super) use chain::CommitChain;
 pub(super) use choice::Choice;
+pub use intent::SelectionIntent;
 pub use last::LastCommit;
 pub use transition::Transition;
 
@@ -69,7 +71,11 @@ impl Engine {
             .and_then(|t| t.senses().get(sense))
             .map(|s| s.text.clone())?;
         let mut selected = self.commit_selected();
-        self.commit_with(candidate, InputSource::Translation, Some(sense));
+        let intent = match self.inferred_intent(candidate) {
+            SelectionIntent::Alternative => SelectionIntent::Alternative,
+            _ => SelectionIntent::Explicit,
+        };
+        self.commit_with(candidate, InputSource::Translation, Some(sense), intent);
         selected.push_str(&text);
         Some(selected)
     }
@@ -77,9 +83,39 @@ impl Engine {
     /// 候选比输入短时（`kaifazhe` 选了 开发），剩余拼音留在缓冲区，壳应接着 [`Self::query`]。
     /// 候选的最后一个音节比输入长时（`kaif` 选了 开发），把输入吃完。
     pub fn commit(&mut self, candidate: &Candidate) -> String {
+        let intent = self.inferred_intent(candidate);
+        self.commit_with_intent(candidate, intent)
+    }
+
+    /// 上屏候选并按实际确认方式学习。
+    pub fn commit_with_intent(&mut self, candidate: &Candidate, intent: SelectionIntent) -> String {
         let mut text = self.commit_selected();
-        text.push_str(&self.commit_with(candidate, InputSource::from(candidate.kind), None));
+        text.push_str(&self.commit_with(
+            candidate,
+            InputSource::from(candidate.kind),
+            None,
+            intent,
+        ));
         text
+    }
+
+    pub(super) fn inferred_intent(&self, candidate: &Candidate) -> SelectionIntent {
+        if self
+            .last_query
+            .borrow()
+            .as_ref()
+            .and_then(|query| {
+                query
+                    .candidates
+                    .iter()
+                    .position(|text| text == &candidate.text)
+            })
+            .is_some_and(|index| index > 0)
+        {
+            SelectionIntent::Alternative
+        } else {
+            SelectionIntent::Default
+        }
     }
 
     /// [`Self::commit`] 的内部形式：`source` 写进输入日志（上屏译词时不是候选本身），
@@ -89,6 +125,7 @@ impl Engine {
         candidate: &Candidate,
         source: InputSource,
         used_sense: Option<usize>,
+        intent: SelectionIntent,
     ) -> String {
         let traditional_text = candidate.text.clone();
         let mut candidate_owned = candidate.clone();
@@ -165,14 +202,37 @@ impl Engine {
             }
             // 英文词与快捷候选对应整段作用域；选中的英文词记次数并进个人英文词表，下次同样的前缀它靠前
             CandidateKind::English | CandidateKind::Shortcut | CandidateKind::Custom(_) => {
+                let (consumed, mut input) = self.whole_scope();
                 if candidate.kind == CandidateKind::English {
+                    input = choice_key(self.composition.scope(), consumed);
                     self.learner.record(candidate);
                     self.learner.learn_english(&candidate.text);
+                    self.learner
+                        .record_choice(&input, &reading, &candidate.text);
                 }
-                self.whole_scope()
+                (consumed, input)
             }
         };
-        self.apply_retraction(&input, &candidate.text);
+        let corrected = self.apply_retraction(&input, &candidate.text);
+        let intent = if corrected {
+            SelectionIntent::Alternative
+        } else {
+            intent
+        };
+        let learned = matches!(
+            candidate.kind,
+            CandidateKind::Chinese
+                | CandidateKind::Code
+                | CandidateKind::Cloud
+                | CandidateKind::Sentence
+                | CandidateKind::English
+        );
+        let preference = if learned {
+            self.learner
+                .record_preference(&input, &reading, &candidate.text, intent.strength())
+        } else {
+            None
+        };
         self.recording.clear();
         for (typed, intended) in &typos {
             tracing::debug!(typed, intended, "记录敲错");
@@ -186,7 +246,7 @@ impl Engine {
             keys.push(self.aux_code_key);
             keys.push_str(code);
         }
-        let log_id = self.log_commit(&keys, &candidate.text, source);
+        let log_id = self.log_commit(&keys, &candidate.text, source, Some(intent));
         self.meter_commit(&candidate.text, source, false);
         // 上屏带译词的中文候选：那一刻用户看着这条译词，记进词汇（英文候选的中文释义不是学习语言，不记）
         if !self.private
@@ -269,13 +329,6 @@ impl Engine {
         };
         self.punctuation.note_committed(&candidate.text);
         self.history.record(&candidate.text);
-        let learned = matches!(
-            candidate.kind,
-            CandidateKind::Chinese
-                | CandidateKind::Code
-                | CandidateKind::Cloud
-                | CandidateKind::Sentence
-        );
         let commit = if learned {
             LastCommit {
                 text: candidate.text.clone(),
@@ -283,7 +336,10 @@ impl Engine {
                 input,
                 chosen: matches!(
                     candidate.kind,
-                    CandidateKind::Chinese | CandidateKind::Code | CandidateKind::Cloud
+                    CandidateKind::Chinese
+                        | CandidateKind::Code
+                        | CandidateKind::Cloud
+                        | CandidateKind::English
                 )
                 .then(|| candidate.text.clone()),
                 choice: matches!(
@@ -292,10 +348,12 @@ impl Engine {
                         | CandidateKind::Code
                         | CandidateKind::Cloud
                         | CandidateKind::Sentence
+                        | CandidateKind::English
                 )
                 .then(|| Choice {
                     reading: reading.clone(),
                     text: candidate.text.clone(),
+                    preference,
                 }),
                 transitions: std::mem::take(&mut self.recording),
                 typos,
@@ -337,6 +395,12 @@ impl Engine {
         };
         let reading = reading_key(candidate.syllables.iter().map(String::as_str));
         self.learner.record_choice(&key, &reading, &candidate.text);
+        let preference = self.learner.record_preference(
+            &key,
+            &reading,
+            &candidate.text,
+            SelectionIntent::Alternative.strength(),
+        );
         if !self.knows_word(&candidate)
             && self.learner.choice_weight(&key, &candidate.text) >= AUTO_WORD_THRESHOLD_SAME_BUFFER
         {
@@ -349,6 +413,7 @@ impl Engine {
             Choice {
                 reading,
                 text: candidate.text,
+                preference,
             },
         ))
     }
@@ -356,7 +421,7 @@ impl Engine {
     /// 最近删掉的上屏里有一次是同一段拼音（或它的前缀）、这次却选了别的词：把那次记的学习退回去。
     /// 删掉几个词再从头重打是常事（「沃德 书」删掉重打成「我的 书」），所以往前找最近一次删干净的同段拼音；
     /// 重打后选的还是同一个词就不算选错，只把那条记录丢掉。这次的拼音与删掉的哪次都对不上时，删掉的那些当作在改别处，全忘掉。
-    pub(super) fn apply_retraction(&mut self, input: &str, text: &str) {
+    pub(super) fn apply_retraction(&mut self, input: &str, text: &str) -> bool {
         let Some(index) = self
             .recent_commits
             .iter()
@@ -376,11 +441,11 @@ impl Engine {
                 });
             }
             self.recent_commits.retain(|c| !c.is_erased());
-            return;
+            return false;
         };
         let last = self.recent_commits.remove(index);
         if last.text == text {
-            return;
+            return false;
         }
         tracing::debug!(retracted = %last.text, chosen = %text, "上次选错了，撤销它的学习");
         self.logger.record(InputLogEntry::Retract {
@@ -394,6 +459,10 @@ impl Engine {
         if let Some(choice) = &last.choice {
             self.learner
                 .unrecord_choice(&last.input, &choice.reading, &choice.text);
+            if let Some(token) = choice.preference {
+                self.learner
+                    .unrecord_preference(&last.input, &choice.reading, token);
+            }
         }
         for transition in &last.transitions {
             self.learner.unrecord_transition(
@@ -408,7 +477,12 @@ impl Engine {
         if let Some((key, choice)) = &last.phrase {
             self.learner
                 .unrecord_choice(key, &choice.reading, &choice.text);
+            if let Some(token) = choice.preference {
+                self.learner
+                    .unrecord_preference(key, &choice.reading, token);
+            }
         }
+        true
     }
 
     /// 这个候选上屏算接受了哪些音节级敲错：词图里靠敲错变体对上的音节，加上整段纠错落在的那个音节（吃到了编辑处才算）。

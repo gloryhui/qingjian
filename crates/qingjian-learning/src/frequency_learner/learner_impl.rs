@@ -1,6 +1,6 @@
 //! `Learner` trait 的实现：Engine 上屏 / 撤销 / 删候选时调进来的记账。
 
-use super::decay::Decay;
+use super::decay::{self, Decay};
 use super::{FrequencyLearner, MAX_CHOICE_ENTRIES, RAW_MARK};
 use foldhash::HashMap;
 use qingjian_core::sentence::{Context, UserNgram};
@@ -84,6 +84,33 @@ impl Learner for FrequencyLearner {
 
     fn choice_weight(&self, input: &str, text: &str) -> u32 {
         lookup_choice(&self.choices, input, text)
+    }
+
+    fn preference_weight(&self, input: &str, text: &str) -> f64 {
+        self.stored_preference_weight(input, text)
+    }
+
+    fn refresh_preference_clock(&self) {
+        self.today.set(decay::today());
+    }
+
+    fn record_preference(
+        &mut self,
+        input: &str,
+        reading: &str,
+        text: &str,
+        strength: f64,
+    ) -> Option<u64> {
+        let token =
+            self.remember_preference(input, reading, text, strength, generalizes(input, reading));
+        if token.is_some() {
+            tracing::debug!(input, reading = %reading, text, strength, "记录有效候选偏好");
+        }
+        token
+    }
+
+    fn unrecord_preference(&mut self, input: &str, reading: &str, token: u64) {
+        self.forget_preference_token(input, reading, generalizes(input, reading), token);
     }
 
     fn record_raw(&mut self, input: &str) {
@@ -225,11 +252,17 @@ impl Learner for FrequencyLearner {
             forgotten.learning = true;
             self.dirty = true;
         }
+        if self.forget_preference_text(text) {
+            forgotten.learning = true;
+            self.preference_bridge_dirty = true;
+        }
         let mut emptied = Vec::new();
         for (input, texts) in &mut self.choices {
-            if texts.remove(text).is_some() {
+            let removed = texts.remove(text);
+            if removed.is_some() {
                 forgotten.learning = true;
                 self.choices_dirty = true;
+                self.preference_bridge_dirty = true;
                 if texts.is_empty() {
                     emptied.push(input.clone());
                 }
@@ -247,12 +280,14 @@ impl Learner for FrequencyLearner {
     }
 
     fn forget_english(&mut self, word: &str) -> bool {
-        if self.english.remove(&word.to_ascii_lowercase()).is_none() {
-            return false;
+        let removed = self.english.remove(&word.to_ascii_lowercase()).is_some();
+        self.forget_preference_english(word);
+        self.forget_english_choices(word);
+        if removed {
+            self.english_dirty = true;
+            self.rebuild_english();
         }
-        self.english_dirty = true;
-        self.rebuild_english();
-        true
+        removed
     }
 
     fn flush(&mut self) {
@@ -309,6 +344,21 @@ impl Learner for FrequencyLearner {
                 }
                 Err(error) => {
                     tracing::warn!(path = %choices_path.display(), %error, "输入串选择保存失败")
+                }
+            }
+        }
+        if self.preferences_dirty || self.preference_bridge_dirty {
+            let preferences_path = Self::preferences_path(&path);
+            match self.save_preferences_to(&preferences_path) {
+                Ok(()) => {
+                    tracing::info!(
+                        path = %preferences_path.display(),
+                        entries = self.preference_count(),
+                        "有效候选偏好已保存"
+                    )
+                }
+                Err(error) => {
+                    tracing::warn!(path = %preferences_path.display(), %error, "有效候选偏好保存失败")
                 }
             }
         }

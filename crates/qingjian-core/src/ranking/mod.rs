@@ -5,12 +5,9 @@
 //! 2. 覆盖输入字母多者优先（`kaif` → 开发者 排在 开 前）
 //! 3. 切分里非末尾的简拼音节少者优先（`kaifa` 按 `kai fa` 读的 开放 排在按 `kai f a` 读的 开放啊 前）
 //! 4. 最后一个音节完整匹配优先（`kaifa` → 开发 排在 开放 前）
-//! 5. 同一输入串下用户选过的次数（Learner 的 `choice_weight`：`mgs` 选过 美国式，下次 `mgs` 它就是首选）
-//! 6. 上下文得分：语言模型给的 `log P(词 | 上一个上屏的词)`（个人 bigram 插值，模型不认识的按词库词频兜底并扣分，
-//!    见 `sentence::transition_log_prob`）加用户选择次数的加分（[`weight_bonus`]，对数且封顶），模糊音命中扣 ln 2、
-//!    敲错变体命中扣那类敲错的代价（`correction::TypoKind::cost`，个人敲错表打折）。
-//!    这样 `ba` 在「做了」后面出 吧、句首出 把；纯词频排序两处都只能出同一个
-//! 7. 敲的原音节优先，词长短者优先，最后按字符串稳定排序保证结果可复现
+//! 5. 同一结构内，语言模型上下文概率与近期个人偏好概率按证据强度插值。上下文分包含词频兜底、
+//!    有界的用户词频加分与模糊音 / 敲错扣分（见 `sentence::transition_log_prob`）。
+//! 6. 敲的原音节优先，词长短者优先，最后按字符串稳定排序保证结果可复现
 //!
 //! 词库静态词频只用于预选（命中太多时先按词频砍到够排的量）与兜底。
 
@@ -37,43 +34,68 @@ pub fn weight_bonus(count: u32) -> f64 {
     WEIGHT_BONUS * (1.0 + f64::from(count.min(WEIGHT_CAP))).ln()
 }
 
-/// 排序并按词文本去重（同一个词可能被多种切分命中，保留得分最高的一条），最多留 `limit` 条。
-/// `context` 给每条命中算（同输入串下的选择次数, 上下文 log 概率），只对预选后剩下的那些调用。
-///
-/// 排序键先算好再排：单字母简拼能命中两万条，比较器里每次数字符数会让排序占掉几十毫秒；去重也只做到够数为止。
+/// 个人偏好的最大混合比例与置信度先验。一次主动改选的 3 分在无竞争历史时足以改变首选。
+const MAX_PREFERENCE_MIX: f64 = 0.75;
+const PREFERENCE_PRIOR: f64 = 3.0;
+
+pub(crate) fn preference_mix(total: f64) -> f64 {
+    (total / (total + PREFERENCE_PRIOR)).min(MAX_PREFERENCE_MIX)
+}
+
+/// 在同一结构档内混合归一化的上下文概率与近期选择证据。
+/// 先去掉同文本的重复命中，避免多读音词重复获得偏好质量。
 pub fn rank(
     items: &mut Vec<Scored<'_>>,
     limit: usize,
-    context: impl Fn(&Scored<'_>) -> (u32, f64),
+    preference: impl Fn(&Scored<'_>) -> f64,
+    context: impl Fn(&Scored<'_>) -> f64,
 ) {
-    // 远超上限时先按结构键 + 词频线性选出前面一段：同一个词会被多种切分命中，多选一倍留给去重（结果仍可能略少于上限，无妨）
     let preselect = limit.saturating_mul(2);
     if items.len() > preselect.saturating_mul(2) {
-        let mut keyed: Vec<(PreselectKey, Scored<'_>)> = items
+        let mut keyed: Vec<_> = items
             .drain(..)
-            .map(|item| (item.preselect_key(), item))
+            .map(|item| {
+                let key = item.preselect_key();
+                // 先保留结构更好的候选，再保护近期选择，避免它们被词频预选提前淘汰。
+                let evidence = (preference(&item) * 1000.0) as u32;
+                ((key >> 73, evidence, key), item)
+            })
             .collect();
         keyed.select_nth_unstable_by(preselect, |a, b| b.0.cmp(&a.0));
         keyed.truncate(preselect);
         items.extend(keyed.into_iter().map(|(_, item)| item));
     }
-    let mut keyed: Vec<(SortKey<'_>, Scored<'_>)> = items
+    let mut scored: Vec<_> = items
         .drain(..)
         .map(|item| {
-            let (choice, log_prob) = context(&item);
-            let score = log_prob + weight_bonus(item.weight) - item.penalty;
-            (item.key(choice, score), item)
+            let evidence = preference(&item).max(0.0);
+            let score = context(&item) + weight_bonus(item.weight) - item.penalty;
+            (item, evidence, score)
         })
         .collect();
-    keyed.sort_unstable_by(|a, b| a.0.cmp(&b.0));
-    let mut seen: HashSet<&str> = HashSet::with_capacity(limit.min(keyed.len()));
-    items.extend(
-        keyed
-            .into_iter()
-            .map(|(_, item)| item)
-            .filter(|item| seen.insert(item.hit.text))
-            .take(limit),
-    );
+    scored.sort_unstable_by_key(|item| item.0.key(item.2));
+    let mut seen = HashSet::with_capacity(scored.len());
+    scored.retain(|(item, _, _)| seen.insert(item.hit.text));
+    for group in scored.chunk_by_mut(|a, b| a.0.structure() == b.0.structure()) {
+        let total: f64 = group.iter().map(|(_, evidence, _)| evidence).sum();
+        if total > 0.0 {
+            let alpha = preference_mix(total);
+            let best = group
+                .iter()
+                .map(|(_, _, score)| *score)
+                .fold(f64::NEG_INFINITY, f64::max);
+            let normalizer: f64 = group
+                .iter()
+                .map(|(_, _, score)| (*score - best).exp())
+                .sum();
+            for (_, evidence, score) in group.iter_mut() {
+                let base = (*score - best).exp() / normalizer;
+                *score = ((1.0 - alpha) * base + alpha * *evidence / total).ln();
+            }
+            group.sort_unstable_by_key(|item| item.0.key(item.2));
+        }
+    }
+    items.extend(scored.into_iter().take(limit).map(|(item, _, _)| item));
 }
 
 #[cfg(test)]
@@ -119,7 +141,7 @@ mod tests {
                 penalty: 0.0,
             },
         ];
-        rank(&mut items, usize::MAX, |_| (0, 0.0));
+        rank(&mut items, usize::MAX, |_| 0.0, |_| 0.0);
         let texts: Vec<&str> = items.iter().map(|s| s.hit.text).collect();
         assert_eq!(texts, ["开发", "开放", "开发者"]);
     }
@@ -145,23 +167,30 @@ mod tests {
             },
         ];
         // 上下文说 吧 更像：词频高的 把 让位
-        let by_context = |s: &Scored<'_>| (0, if s.hit.text == "吧" { -1.0 } else { -6.0 });
-        rank(&mut items, usize::MAX, by_context);
+        let by_context = |s: &Scored<'_>| if s.hit.text == "吧" { -1.0 } else { -6.0 };
+        rank(&mut items, usize::MAX, |_| 0.0, by_context);
         let texts: Vec<&str> = items.iter().map(|s| s.hit.text).collect();
         assert_eq!(texts, ["吧", "把"]);
-        // 同一输入串下选过的压过上下文
-        rank(&mut items, usize::MAX, |s| {
-            (
-                u32::from(s.hit.text == "把"),
-                if s.hit.text == "吧" { -1.0 } else { -6.0 },
-            )
-        });
+        // 一次选择不足以压倒很强的上下文，多次主动选择则可以。
+        rank(
+            &mut items,
+            usize::MAX,
+            |s| if s.hit.text == "把" { 1.0 } else { 0.0 },
+            by_context,
+        );
+        assert_eq!(items[0].hit.text, "吧");
+        rank(
+            &mut items,
+            usize::MAX,
+            |s| if s.hit.text == "把" { 9.0 } else { 0.0 },
+            by_context,
+        );
         assert_eq!(items[0].hit.text, "把");
         // 同分时用户选过的、非模糊音的靠前
         for item in &mut items {
             item.weight = u32::from(item.hit.text == "把") * 3;
         }
-        rank(&mut items, usize::MAX, |_| (0, -2.0));
+        rank(&mut items, usize::MAX, |_| 0.0, |_| -2.0);
         assert_eq!(items[0].hit.text, "把");
         for item in &mut items {
             item.weight = 3;
@@ -171,7 +200,7 @@ mod tests {
                 0.0
             };
         }
-        rank(&mut items, usize::MAX, |_| (0, -2.0));
+        rank(&mut items, usize::MAX, |_| 0.0, |_| -2.0);
         assert_eq!(items[0].hit.text, "吧");
     }
 
@@ -195,7 +224,7 @@ mod tests {
                 penalty: 0.0,
             },
         ];
-        rank(&mut items, usize::MAX, |_| (0, 0.0));
+        rank(&mut items, usize::MAX, |_| 0.0, |_| 0.0);
         assert_eq!(items[0].hit.text, "开放");
     }
 
@@ -227,7 +256,7 @@ mod tests {
                 penalty: 0.0,
             },
         ];
-        rank(&mut items, usize::MAX, |_| (0, 0.0));
+        rank(&mut items, usize::MAX, |_| 0.0, |_| 0.0);
         assert_eq!(items.len(), 1);
         assert!(items[0].hit.exact);
     }

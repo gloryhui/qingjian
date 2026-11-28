@@ -186,7 +186,14 @@ fn replay_commit(
     // 照着当时的选择上屏，让上下文往前走；不在候选里就原样清掉
     match position.map(|i| query.candidates.items[i].clone()) {
         Some(candidate) => {
-            engine.commit(&candidate);
+            let intent = commit.selection_intent.unwrap_or_else(|| {
+                if commit.index.is_some_and(|index| index > 0) {
+                    qingjian_core::SelectionIntent::Alternative
+                } else {
+                    qingjian_core::SelectionIntent::Default
+                }
+            });
+            engine.commit_with_intent(&candidate, intent);
             engine.clear();
         }
         None => engine.clear(),

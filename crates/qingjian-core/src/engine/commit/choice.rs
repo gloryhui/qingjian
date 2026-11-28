@@ -8,4 +8,7 @@ pub struct Choice {
 
     /// 记录的文本。
     pub text: String,
+
+    /// 有效偏好的学习事件，撤销时按标识退回。
+    pub preference: Option<u64>,
 }

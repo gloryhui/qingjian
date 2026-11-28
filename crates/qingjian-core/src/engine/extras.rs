@@ -116,25 +116,38 @@ impl Engine {
             aux_code: None,
         };
         let word = lists.iter().find_map(|words| words.get(text));
-        // 这段字母下用户选中文词（`key` → 可以）比选英文词的次数多：中文词留在第一，英文让到后面；
-        // 拼音再不像话也是他自己教的
+        // 英文和中文使用同输入串的有效证据。旧个人英文词仍可作为未迁移到输入串证据的弱先验。
         let chosen = items
             .first()
             .filter(|c| c.kind == CandidateKind::Chinese)
-            .map_or(0, |c| self.learner.choice_weight(text, &c.text));
-        let english_weight = word.map_or(0, |w| self.learner.weight(w));
-        // 两字母全大写缩写（mp → MP、bm → BM）让中文先：整段太短，几乎总是在打中文。
-        // 但**不压过学习记录**：`ok` / `pc` / `ll` 同样满足「两个字母的全大写缩写」，一刀切会把它们一起
-        // 翻成中文；而且选过 OK 的用户下次敲 `ok` 本该还是它排第一。所以这条只对用户**没选过**的英文词生效
-        //（`record` 对英文候选也记次数，所以 `english_weight` 就是「选过没有」）。
-        let short_acronym = english_weight == 0
+            .map_or(0.0, |c| self.learner.preference_weight(text, &c.text));
+        let english = word.map_or(0.0, |word| {
+            let recent = self.learner.preference_weight(text, word);
+            // 旧版英文选择没有按输入串记录，只在没有该键证据时给最多三分的已衰减词频先验。
+            if recent > 0.0 {
+                recent
+            } else {
+                f64::from(self.learner.weight(word).min(3))
+            }
+        });
+        let known_english = english > 0.0;
+        let short_acronym = !known_english
+            && english == 0.0
             && text.len() <= 2
             && word.is_some_and(|word| word.chars().all(|c| c.is_ascii_uppercase()));
-        let english_first = word.is_some()
-            && !self.chinese_first
-            && unlikely_pinyin
-            && chosen <= english_weight
-            && !short_acronym;
+        let base = if unlikely_pinyin && !short_acronym {
+            0.75
+        } else {
+            0.15
+        };
+        let evidence = chosen + english;
+        let score = if evidence > 0.0 {
+            let alpha = crate::ranking::preference_mix(evidence);
+            (1.0 - alpha) * base + alpha * english / evidence
+        } else {
+            base
+        };
+        let english_first = word.is_some() && !self.chinese_first && score > 0.5;
         let mut position = if items.is_empty() || english_first {
             0
         } else {

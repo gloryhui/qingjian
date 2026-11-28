@@ -2,7 +2,7 @@
 
 mod state;
 
-use qingjian_core::{Candidate, CandidateLayout, CandidateList, CloudWord, Query};
+use qingjian_core::{Candidate, CandidateLayout, CandidateList, CloudWord, Query, SelectionIntent};
 use qingjian_platform::protocol::{Frame, PROTOCOL_VERSION, PreeditKind, PreeditSegment};
 
 pub(super) use self::state::{Composed, TypedKeys};
@@ -134,9 +134,12 @@ impl Router {
         }
     }
 
-    pub(super) fn commit_index(&mut self, index: usize) -> Option<String> {
+    pub(super) fn commit_index(&mut self, index: usize, intent: SelectionIntent) -> Option<String> {
         let candidate = self.layout_candidate(index)?;
-        Some(self.engine.commit(&candidate))
+        Some(
+            self.engine
+                .commit_with_intent(&candidate, resolve_intent(index, intent)),
+        )
     }
 
     /// 按当前状态生成一帧：翻译评审优先；没在组句给空帧；否则给高亮所在的那一页。
@@ -249,6 +252,15 @@ impl Router {
     }
 }
 
+/// 非首选只按全局布局下标判断，分页和云端槽位都不能重置这个下标。
+fn resolve_intent(index: usize, intent: SelectionIntent) -> SelectionIntent {
+    match intent {
+        SelectionIntent::Automatic => SelectionIntent::Automatic,
+        _ if index > 0 => SelectionIntent::Alternative,
+        _ => intent,
+    }
+}
+
 /// 一次查询的拼音行分段与光标，以及输入框另显示原始按键时的那一串。
 /// 光标用 Core 的映射：自动补的 `'` 会让显示串比敲的长。
 pub(super) fn marked_parts(query: &Query) -> (Vec<PreeditSegment>, usize, Option<TypedKeys>) {
@@ -258,4 +270,33 @@ pub(super) fn marked_parts(query: &Query) -> (Vec<PreeditSegment>, usize, Option
         cursor: query.marked_cursor(),
     });
     (preedit, query.segments_cursor(), typed_keys)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{SelectionIntent, resolve_intent};
+
+    #[test]
+    fn selection_intent_uses_the_global_candidate_index() {
+        assert_eq!(
+            resolve_intent(0, SelectionIntent::Default),
+            SelectionIntent::Default
+        );
+        assert_eq!(
+            resolve_intent(0, SelectionIntent::Explicit),
+            SelectionIntent::Explicit
+        );
+        assert_eq!(
+            resolve_intent(9, SelectionIntent::Default),
+            SelectionIntent::Alternative
+        );
+        assert_eq!(
+            resolve_intent(9, SelectionIntent::Explicit),
+            SelectionIntent::Alternative
+        );
+        assert_eq!(
+            resolve_intent(9, SelectionIntent::Automatic),
+            SelectionIntent::Automatic
+        );
+    }
 }

@@ -1,9 +1,9 @@
 //! 学习与统计的挂钩：释义兜底回填、词汇曝光、输入统计、输入日志、删候选、定时落盘。
 
-use super::Engine;
 use super::input_log::{CommitEntry, InputLogEntry, InputLogger, InputSource, LOGGED_CANDIDATES};
 use super::statistics::Usage;
 use super::vocabulary::{FRESH_UNTIL, VocabularySummary};
+use super::{Engine, SelectionIntent};
 use crate::candidate::{Candidate, CandidateKind, Translation};
 use crate::sentence;
 
@@ -102,7 +102,13 @@ impl Engine {
 
     /// 往输入日志记一次上屏。`keys` 是这次消耗掉的原始键，`index` 从上一次查询的候选里找。
     /// 攒着的直通字符先写出去（顺序要对）；这段组句里退格过且最终键串变了，紧跟着记一条 `retype`。
-    pub(super) fn log_commit(&mut self, keys: &str, text: &str, source: InputSource) -> u64 {
+    pub(super) fn log_commit(
+        &mut self,
+        keys: &str,
+        text: &str,
+        source: InputSource,
+        selection_intent: Option<SelectionIntent>,
+    ) -> u64 {
         self.record_exposures();
         self.flush_passthrough();
         self.log_sequence += 1;
@@ -120,6 +126,7 @@ impl Engine {
             text: text.to_owned(),
             source,
             index,
+            selection_intent,
             top: snapshot
                 .candidates
                 .into_iter()

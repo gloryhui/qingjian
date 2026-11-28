@@ -64,7 +64,7 @@ impl QingjianInputController {
         } else if selector == sel!(insertTab:) {
             // 英文模式 Tab 选中高亮的词；中文模式有整句补全时接受它，否则翻页
             if host::with(|h| h.engine.english_mode()).unwrap_or(false) {
-                self.commit_highlighted(client);
+                self.commit_explicit(host::with(|h| h.session.highlighted).unwrap_or(0), client);
             } else if !self.accept_sentence(client) {
                 self.turn_page(1, client);
             }

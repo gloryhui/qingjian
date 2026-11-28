@@ -2,7 +2,7 @@
 
 use std::io::{self, BufRead, Write};
 
-use qingjian_core::{Engine, Query};
+use qingjian_core::{Engine, Query, SelectionIntent};
 
 use crate::display;
 use crate::error::CliError;
@@ -64,7 +64,12 @@ fn forget(engine: &mut Engine, last: Option<&Query>, index: usize) {
 fn commit(engine: &mut Engine, last: Option<Query>, index: usize) {
     match last.and_then(|q| q.candidates.items.into_iter().nth(index.wrapping_sub(1))) {
         Some(candidate) => {
-            println!("上屏: {}", engine.commit(&candidate));
+            let intent = if index == 1 {
+                SelectionIntent::Explicit
+            } else {
+                SelectionIntent::Alternative
+            };
+            println!("上屏: {}", engine.commit_with_intent(&candidate, intent));
         }
         None => println!("没有第 {index} 个候选"),
     }

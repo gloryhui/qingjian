@@ -74,6 +74,33 @@ impl Learner for MutedLearner {
         self.inner.choice_weight(input, text)
     }
 
+    fn refresh_preference_clock(&self) {
+        self.inner.refresh_preference_clock();
+    }
+
+    fn preference_weight(&self, input: &str, text: &str) -> f64 {
+        self.inner.preference_weight(input, text)
+    }
+
+    fn record_preference(
+        &mut self,
+        input: &str,
+        reading: &str,
+        text: &str,
+        strength: f64,
+    ) -> Option<u64> {
+        if self.muted() {
+            return None;
+        }
+        self.inner.record_preference(input, reading, text, strength)
+    }
+
+    fn unrecord_preference(&mut self, input: &str, reading: &str, token: u64) {
+        if !self.muted() {
+            self.inner.unrecord_preference(input, reading, token);
+        }
+    }
+
     fn record_raw(&mut self, input: &str) {
         if !self.muted() {
             self.inner.record_raw(input);

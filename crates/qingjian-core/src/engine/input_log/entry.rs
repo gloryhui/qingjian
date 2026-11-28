@@ -1,6 +1,7 @@
 use serde::{Deserialize, Serialize};
 
 use super::InputSource;
+use crate::SelectionIntent;
 
 /// 一次上屏。
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -29,6 +30,10 @@ pub struct CommitEntry {
 
     /// 选的是查询时候选列表里的第几个（从 0 数）；不在列表里（晚到的云端词、原样上屏）为 `None`。
     pub index: Option<usize>,
+
+    /// 真实确认方式；旧日志没有此项，回放时按历史候选序号估计。
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub selection_intent: Option<SelectionIntent>,
 
     /// 查询时排在前面的几个候选文本，用来离线算首选命中率。
     pub top: Vec<String>,

@@ -378,7 +378,7 @@ impl Engine {
             self.chain.reset();
             return selected;
         }
-        self.log_commit(&raw, &raw, InputSource::Raw);
+        self.log_commit(&raw, &raw, InputSource::Raw, None);
         // 原样上屏的是个英文词（`gist`）：记进个人英文词表，下次直接出候选。
         // 双拼下全部键都能解成完整音节的（`nihc`）不是英文，是用户要原样打出双拼键
         let english_word = looks_like_english_word(&raw, self.english_mode)

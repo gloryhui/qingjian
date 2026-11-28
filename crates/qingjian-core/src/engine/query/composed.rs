@@ -244,7 +244,7 @@ impl Engine {
             for (head, tail, score, supported) in scored {
                 let conversion = self.compose_pair(head, tail, split, score, letters);
                 found.push(Composed {
-                    choice: self.learner.choice_weight(letters, &conversion.text),
+                    choice: self.learner.preference_weight(letters, &conversion.text),
                     supported,
                     conversion,
                 });
@@ -360,7 +360,7 @@ fn dominant_complete_word(best: &Conversion, log_total: f64) -> bool {
 
 /// 一条待选的组合候选：用户在这个输入串下选过几次、交界字有没有词库共现证据、以及路径本身。
 struct Composed {
-    choice: u32,
+    choice: f64,
     supported: bool,
     conversion: Conversion,
 }
@@ -388,7 +388,7 @@ fn sort_composed(composed: &mut [Composed]) {
     composed.sort_by(|left, right| {
         right
             .choice
-            .cmp(&left.choice)
+            .total_cmp(&left.choice)
             .then_with(|| rank(right).total_cmp(&rank(left)))
             .then_with(|| left.conversion.text.cmp(&right.conversion.text))
     });
