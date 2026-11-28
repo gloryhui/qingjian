@@ -83,14 +83,22 @@ fn serve_runs_the_open_type_loop_over_a_stream() {
     // 开会话先回一条 `SessionOpened`（把按键行为设置带下来），之后五个按键各回一条 `KeyResult`。
     assert_eq!(responses.len(), 6, "一条 SessionOpened 加五条 KeyResult");
     assert!(
-        matches!(responses.first(), Some(ServerMessage::SessionOpened { .. })),
+        matches!(
+            responses.first(),
+            Some(ServerMessage::SessionOpened {
+                session: SESSION,
+                ..
+            })
+        ),
         "首条应是 SessionOpened，实际：{:?}",
         responses.first()
     );
 
-    let ServerMessage::KeyResult { frame, .. } = responses.last().unwrap() else {
+    let ServerMessage::KeyResult { session, frame, .. } = responses.last().unwrap() else {
         panic!("末条应是 KeyResult");
     };
+    assert_eq!(*session, SESSION);
+    assert_eq!(router.session_count(), 0, "断开后的会话已清理");
     let preedit: String = frame.preedit.iter().map(|s| s.text.as_str()).collect();
     assert_eq!(preedit, "ni'hao");
     let texts: Vec<&str> = frame

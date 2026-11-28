@@ -23,9 +23,9 @@ use windows::Win32::System::Pipes::{
 };
 use windows::core::{HRESULT, HSTRING};
 
-use qingjian_platform::protocol::{ClientMessage, ServerMessage, read_message, write_message};
+use qingjian_platform::protocol::{ClientMessage, ServerMessage};
 
-use super::Work;
+use super::{Work, pump, sessions::ConnectionSessions};
 use crate::dispatch::Router;
 
 pub use qingjian_platform::protocol::DEFAULT_PIPE_NAME;
@@ -168,29 +168,28 @@ fn wait_client(stream: File) -> io::Result<File> {
 /// 服务一条连接：读消息 → 转给工人线程 → 写回，直到对端在帧边界关闭或出错。
 fn serve_connection(mut stream: File, sender: Sender<Work>) {
     let (reply_sender, reply_receiver) = mpsc::channel::<Option<ServerMessage>>();
-    loop {
-        let message = match read_message::<_, ClientMessage>(&mut stream) {
-            Ok(Some(message)) => message,
-            Ok(None) => break,
-            Err(error) => {
-                tracing::warn!(%error, "客户端会话读出错");
-                break;
-            }
-        };
-        if sender
+    let mut sessions = ConnectionSessions::default();
+    let disconnected = || io::Error::new(io::ErrorKind::BrokenPipe, "Server worker stopped");
+    if let Err(error) = pump(&mut stream, &mut sessions, |message| {
+        sender
             .send(Work::Client(message, reply_sender.clone()))
+            .map_err(|_| disconnected())?;
+        Ok(reply_receiver.recv().map_err(|_| disconnected())?)
+    }) {
+        tracing::warn!(%error, "Client connection failed");
+    }
+    for session in sessions.drain() {
+        if sender
+            .send(Work::Client(
+                ClientMessage::CloseSession { session },
+                reply_sender.clone(),
+            ))
             .is_err()
         {
             break;
         }
-        match reply_receiver.recv() {
-            Ok(Some(response)) => {
-                if write_message(&mut stream, &response).is_err() {
-                    break;
-                }
-            }
-            Ok(None) => {}
-            Err(_) => break,
+        if reply_receiver.recv().is_err() {
+            break;
         }
     }
     let _ = unsafe { DisconnectNamedPipe(HANDLE(stream.as_raw_handle())) };
